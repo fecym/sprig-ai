@@ -2,12 +2,13 @@
 
 基础 AI 聊天应用，前端使用 Vue 3，后端使用 FastAPI，数据库使用 PostgreSQL。
 
-当前仓库处于基础架构阶段，仅包含工程分层、运行配置、统一响应与异常基础能力、日志基础能力和健康检查，不包含用户、会话和聊天等业务实现。
+当前仓库已完成前端全部页面和本地 Mock 交互，后端仍处于基础架构阶段，仅包含工程分层、运行配置、统一响应与异常基础能力、日志基础能力和健康检查，真实业务接口由后端继续补充。
 
 ## 文档
 
 - [业务需求设计文档](docs/business-requirements.md)
 - [技术架构设计文档](docs/technical-architecture.md)
+- [前端 API 接入契约](docs/frontend-api-contract.md)
 
 ## 目录
 
@@ -29,7 +30,7 @@ pnpm install
 pnpm dev
 ```
 
-默认地址：`http://localhost:5173`。开发服务器会将 `/api` 代理到 `http://127.0.0.1:8000`。
+默认地址：`http://localhost:5173`。开发环境通过 `frontend/.env.development` 启用前端 Mock 数据，可直接使用演示账号 `demo / sprig1234` 或注册新账号体验全部页面。接入真实后端时设置 `VITE_USE_MOCKS=false`，开发服务器会将 `/api` 代理到 `http://127.0.0.1:8000`。
 
 常用检查：
 
