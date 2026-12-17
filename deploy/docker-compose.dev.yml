@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: sprig-ai-postgres
+    environment:
+      POSTGRES_DB: sprig_ai
+      POSTGRES_USER: sprig
+      POSTGRES_PASSWORD: sprig
+    ports:
+      - "5432:5432"
+    volumes:
+      - sprig_ai_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sprig -d sprig_ai"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  sprig_ai_postgres_data:

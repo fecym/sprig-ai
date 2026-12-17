@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+from enum import StrEnum
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+
+
+class AppEnvironment(StrEnum):
+    LOCAL = "local"
+    TEST = "test"
+    STAGING = "staging"
+    PRODUCTION = "production"
+
+
+class Settings(BaseSettings):
+    app_name: str = "Sprig AI API"
+    app_version: str = "0.1.0"
+    app_env: AppEnvironment = AppEnvironment.LOCAL
+    debug: bool = True
+    docs_enabled: bool = True
+    api_v1_prefix: str = "/api/v1"
+    log_level: str | None = None
+    database_url: str = "postgresql+asyncpg://sprig:sprig@localhost:5432/sprig_ai"
+
+    model_config = SettingsConfigDict(
+        env_file=BACKEND_ROOT / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    @property
+    def is_local(self) -> bool:
+        return self.app_env is AppEnvironment.LOCAL
+
+    @property
+    def expose_debug_errors(self) -> bool:
+        return self.is_local and self.debug
+
+    @property
+    def effective_log_level(self) -> str:
+        if self.log_level:
+            return self.log_level.upper()
+        return "DEBUG" if self.is_local else "INFO"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,78 @@
+# Sprig AI
+
+基础 AI 聊天应用，前端使用 Vue 3，后端使用 FastAPI，数据库使用 PostgreSQL。
+
+当前仓库处于基础架构阶段，仅包含工程分层、运行配置、统一响应与异常基础能力、日志基础能力和健康检查，不包含用户、会话和聊天等业务实现。
+
+## 文档
+
+- [业务需求设计文档](docs/business-requirements.md)
+- [技术架构设计文档](docs/technical-architecture.md)
+
+## 目录
+
+```text
+sprig-ai/
+├─ frontend/      Vue 3 + TypeScript + Vite + Naive UI + Tailwind CSS
+├─ backend/       FastAPI + SQLAlchemy + Alembic
+├─ deploy/        本地基础设施配置
+└─ docs/          架构与业务文档
+```
+
+## 前端开发
+
+要求：Node.js 20+、pnpm。
+
+```bash
+cd frontend
+pnpm install
+pnpm dev
+```
+
+默认地址：`http://localhost:5173`。开发服务器会将 `/api` 代理到 `http://127.0.0.1:8000`。
+
+常用检查：
+
+```bash
+pnpm typecheck
+pnpm lint
+pnpm build
+```
+
+## 后端开发
+
+要求：Python 3.12+。
+
+```bash
+cd backend
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+cp .env.example .env
+uvicorn app.main:app --reload
+```
+
+默认地址：
+
+- API：`http://127.0.0.1:8000/api/v1/health`
+- OpenAPI：`http://127.0.0.1:8000/docs`
+
+常用检查：
+
+```bash
+pytest
+ruff check .
+mypy app
+```
+
+数据库迁移文件由 Alembic 管理。当前阶段没有业务表，后续实现数据模型时再生成首个迁移。
+
+## 本地 PostgreSQL
+
+如果本机已安装 Docker，可以使用：
+
+```bash
+docker compose -f deploy/docker-compose.dev.yml up -d
+```
+
+默认连接信息见 `backend/.env.example` 与 `deploy/docker-compose.dev.yml`。

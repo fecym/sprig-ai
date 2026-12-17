@@ -1,0 +1,13 @@
+@layer theme, base, components, utilities;
+
+/* Import theme and utilities only. Naive UI controls the base reset. */
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+@theme inline {
+  --color-brand: var(--color-brand-primary);
+  --color-surface: var(--color-surface-page);
+  --color-panel: var(--color-surface-card);
+  --color-muted: var(--color-text-secondary);
+  --radius-panel: var(--radius-lg);
+}
