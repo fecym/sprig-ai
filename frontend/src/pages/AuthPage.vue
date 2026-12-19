@@ -103,6 +103,7 @@ function fillDemoAccount(): void {
   clearError()
 }
 
+/** 只接受站内相对路径，防止登录后被 redirect 参数带到外部站点。 */
 function getRedirectPath(): string {
   const redirect = route.query.redirect
   if (typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')) {

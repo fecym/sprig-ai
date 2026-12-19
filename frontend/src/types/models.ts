@@ -120,7 +120,7 @@ export interface MessageMetadata {
   ai_settings_snapshot?: AISettings
   usage?: MessageUsage
   finish_reason?: string | null
-  error_code?: string | null
+  error_code?: number | null
   error_message?: string | null
 }
 

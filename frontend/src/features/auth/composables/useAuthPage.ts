@@ -1,3 +1,7 @@
+/**
+ * 登录/注册页的提交状态与错误状态。
+ * 这里只调用认证 Service，不直接把请求逻辑写进组件或 Pinia Store。
+ */
 import { ref } from 'vue'
 
 import { authService } from '@/features/auth/services/auth-service'

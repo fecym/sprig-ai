@@ -5,8 +5,8 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from app.api.schemas.common import ApiResponse, success_response
 from app.core.config import Settings, get_settings
+from app.schemas.common import ApiResponse, success_response
 
 router = APIRouter(tags=["system"])
 

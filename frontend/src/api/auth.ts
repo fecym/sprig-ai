@@ -33,6 +33,7 @@ export const authApi = {
     })
   },
 
+  /** 读取 HttpOnly Refresh Cookie，返回新的 Access Token 和用户摘要。 */
   refresh(): Promise<AuthSession> {
     return requestData<AuthSession>('auth/refresh', {
       method: 'POST',

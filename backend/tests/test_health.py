@@ -1,5 +1,6 @@
 from fastapi.testclient import TestClient
 
+from app.core.error_codes import ErrorCode
 from app.main import app
 
 client = TestClient(app)
@@ -12,10 +13,10 @@ def test_health_check_uses_standard_response() -> None:
     assert response.headers["X-Request-ID"].startswith("req_")
 
     body = response.json()
-    assert body["status_code"] == 200
+    # 对外 JSON 只允许包含 code、message、data 三个顶层字段。
+    assert set(body) == {"code", "message", "data"}
+    assert body["code"] == ErrorCode.SUCCESS
     assert body["message"] == "success"
-    assert body["error"] is None
-    assert body["request_id"] == response.headers["X-Request-ID"]
     assert body["data"] == {
         "status": "ok",
         "service": "Sprig AI API",
@@ -24,11 +25,11 @@ def test_health_check_uses_standard_response() -> None:
     }
 
 
-def test_request_id_is_preserved() -> None:
+def test_request_id_is_preserved_in_header() -> None:
     response = client.get("/api/v1/health", headers={"X-Request-ID": "req_test_123"})
 
     assert response.headers["X-Request-ID"] == "req_test_123"
-    assert response.json()["request_id"] == "req_test_123"
+    assert "request_id" not in response.json()
 
 
 def test_not_found_uses_standard_error_response() -> None:
@@ -36,7 +37,7 @@ def test_not_found_uses_standard_error_response() -> None:
 
     assert response.status_code == 404
     body = response.json()
-    assert body["status_code"] == 404
+    assert set(body) == {"code", "message", "data"}
+    assert body["code"] == ErrorCode.RESOURCE_NOT_FOUND
     assert body["data"] is None
-    assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
-    assert body["request_id"] == response.headers["X-Request-ID"]
+    assert body["message"] == "请求的资源不存在"

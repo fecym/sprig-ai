@@ -1,4 +1,12 @@
+/**
+ * 前端开发环境的 Mock HTTP 服务。
+ *
+ * 该文件只在 VITE_USE_MOCKS=true 时动态加载，用来在 fetch 层模拟真实 FastAPI：
+ * 返回相同的统一响应结构、错误码、分页结构和 Post SSE 事件。
+ * 正式业务接口接入后，页面和 API 模块无需修改，只需关闭 Mock 开关。
+ */
 import { apiBaseUrl } from '@/api/config'
+import { ErrorCode } from '@/api/error-codes'
 import type {
   AISettings,
   AISettingsInput,
@@ -35,15 +43,15 @@ const encoder = new TextEncoder()
 
 class MockHttpError extends Error {
   readonly statusCode: number
-  readonly code: string
-  readonly details?: unknown
+  readonly code: number
+  readonly data?: unknown
 
-  constructor(statusCode: number, code: string, message: string, details?: unknown) {
+  constructor(statusCode: number, code: number, message: string, data?: unknown) {
     super(message)
     this.name = 'MockHttpError'
     this.statusCode = statusCode
     this.code = code
-    this.details = details
+    this.data = data
   }
 }
 
@@ -85,13 +93,13 @@ function getApiPath(input: string): string {
 
 function parseBody<T>(init?: RequestInit): T {
   if (typeof init?.body !== 'string' || !init.body.trim()) {
-    throw new MockHttpError(422, 'VALIDATION_ERROR', '请求体不能为空')
+    throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '请求体不能为空')
   }
 
   try {
     return JSON.parse(init.body) as T
   } catch {
-    throw new MockHttpError(422, 'VALIDATION_ERROR', '请求体不是有效的 JSON')
+    throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '请求体不是有效的 JSON')
   }
 }
 
@@ -175,11 +183,9 @@ function successResponse<T>(
 ): Response {
   return new Response(
     JSON.stringify({
-      status_code: status,
+      code: ErrorCode.SUCCESS,
       message,
       data,
-      error: null,
-      request_id: requestId,
     }),
     {
       status,
@@ -193,18 +199,16 @@ function successResponse<T>(
 
 function errorResponse(
   status: number,
-  code: string,
+  code: number,
   message: string,
-  details: unknown,
+  data: unknown,
   requestId: string,
 ): Response {
   return new Response(
     JSON.stringify({
-      status_code: status,
+      code,
       message,
-      data: null,
-      error: { code, details: details ?? null },
-      request_id: requestId,
+      data: data ?? null,
     }),
     {
       status,
@@ -240,28 +244,29 @@ function requireAuth(
 ): { user: MockUserRecord; token: MockUserTokenRecord } {
   const accessToken = getBearerToken(init)
   if (!accessToken?.startsWith(ACCESS_TOKEN_PREFIX)) {
-    throw new MockHttpError(401, 'AUTH_TOKEN_INVALID', '登录状态无效，请重新登录')
+    throw new MockHttpError(401, ErrorCode.AUTH_TOKEN_INVALID, '登录状态无效，请重新登录')
   }
 
   const tokenId = accessToken.slice(ACCESS_TOKEN_PREFIX.length)
   const token = database.user_tokens.find((item) => item.id === tokenId)
   if (!token) {
-    throw new MockHttpError(401, 'AUTH_TOKEN_INVALID', '登录状态无效，请重新登录')
+    throw new MockHttpError(401, ErrorCode.AUTH_TOKEN_INVALID, '登录状态无效，请重新登录')
   }
   if (token.revoked_at) {
-    throw new MockHttpError(401, 'AUTH_SESSION_REVOKED', '登录状态已失效，请重新登录')
+    throw new MockHttpError(401, ErrorCode.AUTH_SESSION_REVOKED, '登录状态已失效，请重新登录')
   }
   if (new Date(token.refresh_expires_at).getTime() <= Date.now()) {
-    throw new MockHttpError(401, 'AUTH_TOKEN_EXPIRED', '登录状态已过期，请重新登录')
+    throw new MockHttpError(401, ErrorCode.AUTH_TOKEN_EXPIRED, '登录状态已过期，请重新登录')
   }
 
   const user = database.users.find((item) => item.id === token.user_id)
   if (!user || user.status !== 'active') {
-    throw new MockHttpError(403, 'ACCOUNT_DISABLED', '账号当前不可用')
+    throw new MockHttpError(403, ErrorCode.ACCOUNT_DISABLED, '账号当前不可用')
   }
   return { user, token }
 }
 
+/** 创建一个模拟登录会话，并把 refresh token 记录到 sessionStorage，模拟 HttpOnly Cookie。 */
 function buildAuthSession(
   database: MockDatabase,
   user: MockUserRecord,
@@ -305,7 +310,7 @@ function getConversationForUser(
     (item) => item.id === conversationId && item.user_id === user.id,
   )
   if (!conversation) {
-    throw new MockHttpError(404, 'RESOURCE_NOT_FOUND', '会话不存在')
+    throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, '会话不存在')
   }
   return conversation
 }
@@ -313,7 +318,7 @@ function getConversationForUser(
 function getAISettingsForConversation(database: MockDatabase, conversationId: string): AISettings {
   const settings = database.ai_settings.find((item) => item.conversation_id === conversationId)
   if (!settings) {
-    throw new MockHttpError(404, 'RESOURCE_NOT_FOUND', 'AI 设置不存在')
+    throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, 'AI 设置不存在')
   }
   return settings
 }
@@ -326,23 +331,23 @@ function validateLLMConfigInput(body: LLMConfigInput): void {
     'gemini_generate_content',
   ]
   if (!body.name?.trim() || body.name.trim().length > 100) {
-    throw new MockHttpError(422, 'VALIDATION_ERROR', '配置名称需为 1～100 个字符')
+    throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '配置名称需为 1～100 个字符')
   }
   if (!protocols.includes(body.protocol)) {
-    throw new MockHttpError(422, 'VALIDATION_ERROR', '响应协议不受支持')
+    throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '响应协议不受支持')
   }
   if (!body.base_url?.trim() || !/^https?:\/\//i.test(body.base_url.trim())) {
     throw new MockHttpError(
       422,
-      'VALIDATION_ERROR',
+      ErrorCode.VALIDATION_ERROR,
       'Base URL 必须是以 http:// 或 https:// 开头的地址',
     )
   }
   if (!body.model?.trim()) {
-    throw new MockHttpError(422, 'VALIDATION_ERROR', '模型名称不能为空')
+    throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '模型名称不能为空')
   }
   if (!body.default_params) {
-    throw new MockHttpError(422, 'VALIDATION_ERROR', '缺少默认模型参数')
+    throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '缺少默认模型参数')
   }
 }
 
@@ -391,16 +396,16 @@ function normalizeLLMConfigRecord(
 
 function validateAISettingsInput(body: AISettingsInput, database: MockDatabase): void {
   if (!body.ai_name?.trim() || body.ai_name.trim().length > 30) {
-    throw new MockHttpError(422, 'VALIDATION_ERROR', 'AI 自称需为 1～30 个字符')
+    throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, 'AI 自称需为 1～30 个字符')
   }
   if (!body.user_alias?.trim() || body.user_alias.trim().length > 30) {
-    throw new MockHttpError(422, 'VALIDATION_ERROR', '对用户的称呼需为 1～30 个字符')
+    throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '对用户的称呼需为 1～30 个字符')
   }
   if (body.extra_instructions.length > 1000) {
-    throw new MockHttpError(422, 'VALIDATION_ERROR', '补充指令不能超过 1000 个字符')
+    throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '补充指令不能超过 1000 个字符')
   }
   if (!database.persona_templates.some((template) => template.key === body.persona_key)) {
-    throw new MockHttpError(422, 'VALIDATION_ERROR', '所选性格模板不存在')
+    throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '所选性格模板不存在')
   }
 }
 
@@ -468,13 +473,17 @@ function persistPartialMessage(
   if (status === 'failed') {
     message.metadata = {
       ...message.metadata,
-      error_code: 'LLM_UPSTREAM_ERROR',
+      error_code: ErrorCode.LLM_UPSTREAM_ERROR,
       error_message: 'AI 服务暂时不可用，请稍后重试',
     }
   }
   saveMockDatabase(database)
 }
 
+/**
+ * 将模拟回复包装成 text/event-stream。
+ * 事件顺序必须与 docs/前端接口接入契约.md 保持一致，前端 stream.ts 才能复用真实接口逻辑。
+ */
 function buildMessageStreamResponse(
   userMessage: Message,
   assistantMessage: Message,
@@ -599,11 +608,9 @@ function buildMessageStreamResponse(
           if (!aborted && !signal?.aborted) {
             persistPartialMessage(assistantMessage.id, accumulated, 'failed')
             send('message.failed', {
-              status_code: 502,
+              code: ErrorCode.LLM_UPSTREAM_ERROR,
               message: 'AI 服务暂时不可用，请稍后重试',
               data: null,
-              error: { code: 'LLM_UPSTREAM_ERROR', details: null },
-              request_id: requestId,
             })
           }
         } finally {
@@ -651,7 +658,7 @@ function prepareMessageStream(
   if (!config || !config.enabled) {
     throw new MockHttpError(
       422,
-      'LLM_CONFIG_INVALID',
+      ErrorCode.LLM_CONFIG_INVALID,
       '当前会话没有可用的 LLM 配置，请先完成模型配置',
     )
   }
@@ -677,6 +684,7 @@ function prepareMessageStream(
   return buildMessageStreamResponse(userMessage, assistantMessage, replyText, requestId, signal)
 }
 
+/** 登录、注册、刷新、退出等认证接口的 Mock 实现。 */
 async function handleAuthRoute(
   segments: string[],
   method: string,
@@ -700,22 +708,22 @@ async function handleAuthRoute(
     const password = body.password?.trim() ?? ''
 
     if (!username && !phone) {
-      throw new MockHttpError(422, 'VALIDATION_ERROR', '用户名和手机号至少填写一个')
+      throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '用户名和手机号至少填写一个')
     }
     if (username && username.length > 50) {
-      throw new MockHttpError(422, 'VALIDATION_ERROR', '用户名不能超过 50 个字符')
+      throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '用户名不能超过 50 个字符')
     }
     if (password.length < 8) {
-      throw new MockHttpError(422, 'VALIDATION_ERROR', '密码至少需要 8 个字符')
+      throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '密码至少需要 8 个字符')
     }
     if (
       username &&
       database.users.some((user) => user.username?.toLowerCase() === username.toLowerCase())
     ) {
-      throw new MockHttpError(409, 'RESOURCE_CONFLICT', '该用户名已被占用')
+      throw new MockHttpError(409, ErrorCode.RESOURCE_CONFLICT, '该用户名已被占用')
     }
     if (phone && database.users.some((user) => user.phone === phone)) {
-      throw new MockHttpError(409, 'RESOURCE_CONFLICT', '该手机号已被占用')
+      throw new MockHttpError(409, ErrorCode.RESOURCE_CONFLICT, '该手机号已被占用')
     }
 
     const user: MockUserRecord = {
@@ -738,15 +746,15 @@ async function handleAuthRoute(
     const identifier = body.identifier?.trim() ?? ''
     const password = body.password ?? ''
     if (!identifier || !password) {
-      throw new MockHttpError(422, 'VALIDATION_ERROR', '请输入用户名/手机号和密码')
+      throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '请输入用户名/手机号和密码')
     }
 
     const user = findUserByIdentifier(database, identifier)
     if (!user || user.password !== password) {
-      throw new MockHttpError(401, 'AUTH_INVALID_CREDENTIALS', '用户名、手机号或密码错误')
+      throw new MockHttpError(401, ErrorCode.AUTH_INVALID_CREDENTIALS, '用户名、手机号或密码错误')
     }
     if (user.status !== 'active') {
-      throw new MockHttpError(403, 'ACCOUNT_DISABLED', '账号当前不可用')
+      throw new MockHttpError(403, ErrorCode.ACCOUNT_DISABLED, '账号当前不可用')
     }
 
     return successResponse(issueSession(database, user), requestId)
@@ -755,7 +763,7 @@ async function handleAuthRoute(
   if (segments[1] === 'refresh' && method === 'POST') {
     const refreshToken = getRefreshToken()
     if (!refreshToken?.startsWith(REFRESH_TOKEN_PREFIX)) {
-      throw new MockHttpError(401, 'AUTH_TOKEN_EXPIRED', '登录状态已过期，请重新登录')
+      throw new MockHttpError(401, ErrorCode.AUTH_TOKEN_EXPIRED, '登录状态已过期，请重新登录')
     }
 
     const tokenId = refreshToken.slice(REFRESH_TOKEN_PREFIX.length)
@@ -763,12 +771,12 @@ async function handleAuthRoute(
       (item) => item.id === tokenId && item.revoked_at === null,
     )
     if (!token || new Date(token.refresh_expires_at).getTime() <= Date.now()) {
-      throw new MockHttpError(401, 'AUTH_TOKEN_EXPIRED', '登录状态已过期，请重新登录')
+      throw new MockHttpError(401, ErrorCode.AUTH_TOKEN_EXPIRED, '登录状态已过期，请重新登录')
     }
 
     const user = database.users.find((item) => item.id === token.user_id)
     if (!user || user.status !== 'active') {
-      throw new MockHttpError(403, 'ACCOUNT_DISABLED', '账号当前不可用')
+      throw new MockHttpError(403, ErrorCode.ACCOUNT_DISABLED, '账号当前不可用')
     }
 
     return successResponse(buildAuthSession(database, user, token), requestId)
@@ -805,6 +813,7 @@ async function handleAuthRoute(
   return null
 }
 
+/** 模型连接配置的 Mock CRUD、默认切换和连接测试。 */
 async function handleLLMConfigRoute(
   segments: string[],
   method: string,
@@ -847,7 +856,7 @@ async function handleLLMConfigRoute(
       (item) => item.id === id && item.user_id === user.id,
     )
     if (index < 0) {
-      throw new MockHttpError(404, 'RESOURCE_NOT_FOUND', 'LLM 配置不存在')
+      throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, 'LLM 配置不存在')
     }
 
     if (method === 'DELETE') {
@@ -855,7 +864,7 @@ async function handleLLMConfigRoute(
       if (referenced) {
         throw new MockHttpError(
           409,
-          'RESOURCE_CONFLICT',
+          ErrorCode.RESOURCE_CONFLICT,
           '该配置正在被会话引用，请先停用或切换会话模型',
         )
       }
@@ -884,7 +893,7 @@ async function handleLLMConfigRoute(
     const id = decodeURIComponent(segments[1])
     const config = database.llm_configs.find((item) => item.id === id && item.user_id === user.id)
     if (!config) {
-      throw new MockHttpError(404, 'RESOURCE_NOT_FOUND', 'LLM 配置不存在')
+      throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, 'LLM 配置不存在')
     }
 
     await sleep(520)
@@ -899,7 +908,7 @@ async function handleLLMConfigRoute(
     if (failed) {
       throw new MockHttpError(
         502,
-        'LLM_UPSTREAM_ERROR',
+        ErrorCode.LLM_UPSTREAM_ERROR,
         '连接测试失败：无法访问模型服务，请检查地址、密钥和模型名称',
       )
     }
@@ -915,6 +924,7 @@ async function handleLLMConfigRoute(
   return null
 }
 
+/** 会话列表、创建、修改、删除的 Mock 实现。 */
 async function handleConversationRoute(
   segments: string[],
   method: string,
@@ -948,7 +958,7 @@ async function handleConversationRoute(
           (item) => item.id === body.llm_config_id && item.user_id === user.id && item.enabled,
         )
         if (!selectedConfig) {
-          throw new MockHttpError(422, 'LLM_CONFIG_INVALID', '所选 LLM 配置不可用')
+          throw new MockHttpError(422, ErrorCode.LLM_CONFIG_INVALID, '所选 LLM 配置不可用')
         }
       } else {
         selectedConfig =
@@ -981,7 +991,7 @@ async function handleConversationRoute(
     if (body.title !== undefined) {
       const title = body.title.trim()
       if (!title || title.length > 100) {
-        throw new MockHttpError(422, 'VALIDATION_ERROR', '会话标题需为 1～100 个字符')
+        throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '会话标题需为 1～100 个字符')
       }
       conversation.title = title
     }
@@ -994,7 +1004,7 @@ async function handleConversationRoute(
           (item) => item.id === body.llm_config_id && item.user_id === user.id && item.enabled,
         )
         if (!config) {
-          throw new MockHttpError(422, 'LLM_CONFIG_INVALID', '所选 LLM 配置不可用')
+          throw new MockHttpError(422, ErrorCode.LLM_CONFIG_INVALID, '所选 LLM 配置不可用')
         }
         conversation.llm_config_id = config.id
       }
@@ -1018,6 +1028,7 @@ async function handleConversationRoute(
   return null
 }
 
+/** 会话级 AI 人格设置的读取、保存和恢复默认。 */
 async function handleAISettingsRoute(
   segments: string[],
   method: string,
@@ -1071,6 +1082,7 @@ async function handleAISettingsRoute(
   return null
 }
 
+/** 消息历史、发送、停止和重试；发送与重试返回 SSE 流。 */
 async function handleMessageRoutes(
   segments: string[],
   method: string,
@@ -1107,13 +1119,13 @@ async function handleMessageRoutes(
     const body = parseBody<{ content?: string; client_message_id?: string }>(init)
     const content = body.content?.trim() ?? ''
     if (!content) {
-      throw new MockHttpError(422, 'VALIDATION_ERROR', '消息内容不能为空')
+      throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '消息内容不能为空')
     }
     if (content.length > 20_000) {
-      throw new MockHttpError(422, 'VALIDATION_ERROR', '单条消息不能超过 20,000 个字符')
+      throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '单条消息不能超过 20,000 个字符')
     }
     if (!body.client_message_id) {
-      throw new MockHttpError(422, 'VALIDATION_ERROR', '缺少客户端消息 ID')
+      throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '缺少客户端消息 ID')
     }
     if (
       database.messages.some(
@@ -1122,12 +1134,12 @@ async function handleMessageRoutes(
           item.client_message_id === body.client_message_id,
       )
     ) {
-      throw new MockHttpError(409, 'RESOURCE_CONFLICT', '该消息已经发送，请勿重复提交')
+      throw new MockHttpError(409, ErrorCode.RESOURCE_CONFLICT, '该消息已经发送，请勿重复提交')
     }
     if (!conversation.llm_config_id) {
       throw new MockHttpError(
         422,
-        'LLM_CONFIG_INVALID',
+        ErrorCode.LLM_CONFIG_INVALID,
         '当前会话还没有可用的 LLM 配置，请先完成模型配置',
       )
     }
@@ -1138,7 +1150,7 @@ async function handleMessageRoutes(
     if (!config) {
       throw new MockHttpError(
         422,
-        'LLM_CONFIG_INVALID',
+        ErrorCode.LLM_CONFIG_INVALID,
         '当前会话没有可用的 LLM 配置，请先完成模型配置',
       )
     }
@@ -1205,7 +1217,7 @@ async function handleMessageRoutes(
         item.role === 'assistant',
     )
     if (!message) {
-      throw new MockHttpError(404, 'RESOURCE_NOT_FOUND', '消息不存在')
+      throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, '消息不存在')
     }
     cancelledMessageIds.add(message.id)
     if (message.status === 'pending' || message.status === 'streaming') {
@@ -1224,17 +1236,17 @@ async function handleMessageRoutes(
         item.role === 'assistant',
     )
     if (!message) {
-      throw new MockHttpError(404, 'RESOURCE_NOT_FOUND', '消息不存在')
+      throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, '消息不存在')
     }
     if (!['failed', 'canceled', 'interrupted'].includes(message.status)) {
-      throw new MockHttpError(409, 'RESOURCE_CONFLICT', '当前消息状态不支持重试')
+      throw new MockHttpError(409, ErrorCode.RESOURCE_CONFLICT, '当前消息状态不支持重试')
     }
 
     const userMessage = database.messages.find(
       (item) => item.id === message.reply_to_id && item.role === 'user',
     )
     if (!userMessage) {
-      throw new MockHttpError(404, 'RESOURCE_NOT_FOUND', '原用户消息不存在')
+      throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, '原用户消息不存在')
     }
 
     message.content = ''
@@ -1284,7 +1296,7 @@ async function routeRequest(
     const body = parseBody<{ display_name?: string }>(init)
     const displayName = body.display_name?.trim() ?? ''
     if (!displayName || displayName.length > 50) {
-      throw new MockHttpError(422, 'VALIDATION_ERROR', '展示名称需为 1～50 个字符')
+      throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '展示名称需为 1～50 个字符')
     }
     user.display_name = displayName
     saveMockDatabase(database)
@@ -1341,9 +1353,10 @@ async function routeRequest(
     return messageResponse
   }
 
-  throw new MockHttpError(404, 'RESOURCE_NOT_FOUND', '请求的资源不存在')
+  throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, '请求的资源不存在')
 }
 
+/** fetch 兼容入口，所有 Mock API 请求都会经过这里并统一转换成标准响应。 */
 export async function mockFetch(input: string, init?: RequestInit): Promise<Response> {
   ensureMockDatabase()
   const requestId = getRequestId(init)
@@ -1356,10 +1369,10 @@ export async function mockFetch(input: string, init?: RequestInit): Promise<Resp
     return await routeRequest(path, url, method, init, database, requestId)
   } catch (error) {
     if (error instanceof MockHttpError) {
-      return errorResponse(error.statusCode, error.code, error.message, error.details, requestId)
+      return errorResponse(error.statusCode, error.code, error.message, error.data, requestId)
     }
 
     console.error('[mock] unexpected error', error)
-    return errorResponse(500, 'INTERNAL_ERROR', '服务器内部错误', null, requestId)
+    return errorResponse(500, ErrorCode.INTERNAL_ERROR, '服务器内部错误', null, requestId)
   }
 }

@@ -1,0 +1,43 @@
+"""项目统一业务错误码。
+
+接口响应统一使用 `{ code, message, data }`：
+- `code == 0` 表示成功；
+- `code != 0` 表示业务或系统异常，具体数值前后端保持一致；
+- HTTP 状态码仍用于表达真实的协议状态。
+"""
+
+from enum import IntEnum
+
+
+class ErrorCode(IntEnum):
+    SUCCESS = 0
+
+    # 10xxx：认证与权限
+    VALIDATION_ERROR = 10000
+    AUTH_INVALID_CREDENTIALS = 10001
+    AUTH_TOKEN_INVALID = 10002
+    AUTH_TOKEN_EXPIRED = 10003
+    AUTH_SESSION_REVOKED = 10004
+    ACCOUNT_DISABLED = 10005
+    FORBIDDEN = 10006
+
+    # 101xx：通用资源
+    RESOURCE_NOT_FOUND = 10100
+    DEMO_NOTE_NOT_FOUND = 10101
+    DEMO_NOTE_INVALID = 10102
+    RESOURCE_CONFLICT = 10103
+    METHOD_NOT_ALLOWED = 10104
+
+    # 102xx：模型与聊天
+    LLM_CONFIG_INVALID = 10200
+    LLM_UPSTREAM_ERROR = 10201
+    LLM_UPSTREAM_TIMEOUT = 10202
+    GENERATION_INTERRUPTED = 10203
+
+    # 103xx：服务间调用
+    UPSTREAM_SERVICE_ERROR = 10300
+    UPSTREAM_SERVICE_TIMEOUT = 10301
+
+    # 109xx：系统级
+    INTERNAL_ERROR = 10900
+    HTTP_ERROR = 10901

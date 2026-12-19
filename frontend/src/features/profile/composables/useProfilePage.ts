@@ -1,3 +1,7 @@
+/**
+ * 个人设置页的保存与退出流程。
+ * 退出接口即使因会话过期失败，认证 Service 也会清理内存 Token，调用方继续完成本地退出。
+ */
 import { useMessage } from 'naive-ui'
 import { ref } from 'vue'
 

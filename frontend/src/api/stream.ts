@@ -1,13 +1,23 @@
 import { getAuthBridge } from './auth-bridge'
 import { buildApiUrl } from './config'
+import { ErrorCode } from './error-codes'
 import { ApiError, apiErrorFromResponse, type ApiRequestOptions } from './http'
 import { apiFetch } from './transport'
 
+/** SSE 帧解析后的统一结构，data 通常为 JSON，也允许纯文本。 */
 export interface SseEvent {
   event: string
   data: unknown
 }
 
+/**
+ * 解析单个 SSE 帧。
+ *
+ * 为什么不用浏览器 EventSource：
+ * - 发送消息需要 POST 请求体；
+ * - 需要自定义 Authorization；
+ * - 需要 AbortController 停止生成。
+ */
 function parseSseFrame(rawFrame: string): SseEvent | null {
   const lines = rawFrame.split('\n')
   let event = 'message'
@@ -33,7 +43,7 @@ function parseSseFrame(rawFrame: string): SseEvent | null {
   try {
     data = JSON.parse(rawData) as unknown
   } catch {
-    // Plain text SSE payloads remain strings.
+    // 非 JSON 的 data 保持字符串，调用方可自行决定如何处理。
   }
 
   return { event, data }
@@ -77,17 +87,19 @@ async function openStream(
       credentials: init.credentials ?? 'include',
     })
   } catch (error) {
+    // 用户主动停止生成时保留 AbortError，页面不需要提示“网络失败”。
     if (error instanceof DOMException && error.name === 'AbortError') {
       throw error
     }
     throw new ApiError({
       statusCode: 0,
-      code: 'NETWORK_ERROR',
+      code: ErrorCode.NETWORK_ERROR,
       message: '网络请求失败，请稍后重试',
       requestId: '',
     })
   }
 
+  // 在流真正开始前，401 仍可按普通接口一样刷新一次并重试。
   if (response.status === 401 && auth && retryOnUnauthorized && !hasRetried) {
     const bridge = getAuthBridge()
     try {
@@ -96,7 +108,7 @@ async function openStream(
         return openStream(path, options, true)
       }
     } catch {
-      // Fall through to the expired-session handler.
+      // 刷新失败时交给下面的 onAuthExpired 清理登录态。
     }
     bridge.onAuthExpired()
   }
@@ -108,6 +120,12 @@ async function openStream(
   return response
 }
 
+/**
+ * 以异步生成器读取 POST SSE。
+ *
+ * 使用 buffer 处理任意网络分片，不能假设一次 read() 正好对应一个完整事件；
+ * 以空行作为帧边界，兼容 CRLF 和 LF。
+ */
 export async function* streamSse(
   path: string,
   options: ApiRequestOptions = {},
@@ -116,7 +134,7 @@ export async function* streamSse(
   if (!response.body) {
     throw new ApiError({
       statusCode: response.status,
-      code: 'EMPTY_STREAM',
+      code: ErrorCode.EMPTY_STREAM,
       message: '服务未返回可读取的流',
       requestId: response.headers.get('X-Request-ID') ?? '',
     })
@@ -146,6 +164,7 @@ export async function* streamSse(
       }
     }
 
+    // 某些服务端最后一帧可能没有以空行结尾，这里补处理剩余 buffer。
     buffer += decoder.decode()
     if (buffer.trim()) {
       const event = parseSseFrame(buffer.replace(/\r\n/g, '\n'))
@@ -154,6 +173,7 @@ export async function* streamSse(
       }
     }
   } finally {
+    // 无论正常完成还是 AbortController 中断，都释放 reader 锁。
     reader.releaseLock()
   }
 }

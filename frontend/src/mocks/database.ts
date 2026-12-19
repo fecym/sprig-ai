@@ -1,3 +1,10 @@
+/**
+ * 前端开发环境 Mock 数据仓库。
+ *
+ * 数据保存在浏览器 localStorage，仅用于在后端业务未完成时驱动页面交互。
+ * 每次应用启动会把上次未完成生成的消息标记为 interrupted，模拟服务端异常恢复。
+ */
+import { ErrorCode } from '@/api/error-codes'
 import type { AISettings, Message } from '@/types/models'
 
 import type {
@@ -380,6 +387,7 @@ function createSeedDatabase(): MockDatabase {
   }
 }
 
+/** 首次加载时初始化种子数据，并修复上次浏览器关闭时遗留的 pending/streaming 消息。 */
 export function ensureMockDatabase(): void {
   if (initialized) {
     return
@@ -392,7 +400,7 @@ export function ensureMockDatabase(): void {
       message.status = 'interrupted'
       message.metadata = {
         ...message.metadata,
-        error_code: 'GENERATION_INTERRUPTED',
+        error_code: ErrorCode.GENERATION_INTERRUPTED,
         error_message: '页面刷新或服务中断导致生成终止',
       }
       changed = true
@@ -404,6 +412,7 @@ export function ensureMockDatabase(): void {
   initialized = true
 }
 
+/** 读取本地数据库；结构不存在或版本不匹配时用种子数据重新初始化。 */
 export function loadMockDatabase(): MockDatabase {
   const raw = window.localStorage.getItem(DATABASE_KEY)
   if (raw) {

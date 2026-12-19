@@ -1,48 +1,56 @@
 import { getAuthBridge } from './auth-bridge'
 import { buildApiUrl } from './config'
+import { ErrorCode } from './error-codes'
 import { apiFetch } from './transport'
 
-export interface ApiErrorBody {
-  code: string
-  details?: unknown
-}
-
+/**
+ * 后端统一响应结构：
+ * - code === 0 表示成功；
+ * - code !== 0 表示业务/系统异常；
+ * - HTTP 状态码仍表达真实协议状态；
+ * - 请求追踪 ID 通过响应头 X-Request-ID 返回。
+ */
 export interface ApiResponse<T> {
-  status_code: number
+  code: number
   message: string
   data: T | null
-  error: ApiErrorBody | null
-  request_id: string
-  debug?: unknown
 }
 
 interface ApiErrorOptions {
   statusCode: number
-  code: string
+  code: number
   message: string
-  details?: unknown
+  data?: unknown
   requestId: string
-  debug?: unknown
 }
 
+/**
+ * 前端统一异常类型。
+ *
+ * 页面组件只处理 ApiError 的 message/code/requestId，不直接解析原生 HTTP 错误。
+ */
 export class ApiError extends Error {
   readonly statusCode: number
-  readonly code: string
-  readonly details?: unknown
+  readonly code: number
+  readonly data?: unknown
   readonly requestId: string
-  readonly debug?: unknown
 
   constructor(options: ApiErrorOptions) {
     super(options.message)
     this.name = 'ApiError'
     this.statusCode = options.statusCode
     this.code = options.code
-    this.details = options.details
+    this.data = options.data
     this.requestId = options.requestId
-    this.debug = options.debug
   }
 }
 
+/**
+ * 请求配置在原生 RequestInit 上扩展：
+ * - json：自动序列化并设置 Content-Type
+ * - auth：是否附带 Bearer Token
+ * - retryOnUnauthorized：401 时是否允许刷新后重放一次
+ */
 export interface ApiRequestOptions extends RequestInit {
   json?: unknown
   auth?: boolean
@@ -54,16 +62,22 @@ function createApiError(
   payload: Partial<ApiResponse<unknown>> | undefined,
   response: Response,
 ): ApiError {
+  const payloadCode = typeof payload?.code === 'number' ? payload.code : ErrorCode.REQUEST_FAILED
   return new ApiError({
-    statusCode: payload?.status_code ?? statusCode,
-    code: payload?.error?.code ?? 'REQUEST_FAILED',
+    statusCode,
+    // HTTP 非 2xx 时即使响应体 code 为 0，也不能当作成功处理。
+    code: response.ok
+      ? payloadCode
+      : payloadCode !== ErrorCode.SUCCESS
+        ? payloadCode
+        : ErrorCode.REQUEST_FAILED,
     message: payload?.message || '请求处理失败',
-    details: payload?.error?.details,
-    requestId: payload?.request_id ?? response.headers.get('X-Request-ID') ?? '',
-    debug: payload?.debug,
+    data: payload?.data,
+    requestId: response.headers.get('X-Request-ID') ?? '',
   })
 }
 
+/** 供 SSE 客户端复用：把非 2xx 响应转换为与普通请求一致的 ApiError。 */
 export async function apiErrorFromResponse(response: Response): Promise<ApiError> {
   let payload: Partial<ApiResponse<unknown>> | undefined
   try {
@@ -100,6 +114,7 @@ async function executeRequest<T>(
     body = JSON.stringify(json)
   }
 
+  // access token 只存在内存中，由认证桥接模块统一读取。
   if (auth) {
     const accessToken = getAuthBridge().getAccessToken()
     if (accessToken) {
@@ -118,12 +133,13 @@ async function executeRequest<T>(
   } catch {
     throw new ApiError({
       statusCode: 0,
-      code: 'NETWORK_ERROR',
+      code: ErrorCode.NETWORK_ERROR,
       message: '网络请求失败，请稍后重试',
       requestId: '',
     })
   }
 
+  // 401 只允许刷新并重放一次，防止 refresh 失败时进入递归请求。
   if (response.status === 401 && auth && retryOnUnauthorized && !hasRetried) {
     const bridge = getAuthBridge()
     try {
@@ -132,7 +148,7 @@ async function executeRequest<T>(
         return executeRequest<T>(path, options, true)
       }
     } catch {
-      // The expired-session handler below owns user-facing state cleanup.
+      // 刷新失败时交由下面的 onAuthExpired 清理全局登录状态。
     }
 
     bridge.onAuthExpired()
@@ -148,31 +164,34 @@ async function executeRequest<T>(
   if (!payload) {
     throw new ApiError({
       statusCode: response.status,
-      code: 'INVALID_RESPONSE',
+      code: ErrorCode.INVALID_RESPONSE,
       message: '服务响应格式不正确',
       requestId: response.headers.get('X-Request-ID') ?? '',
     })
   }
 
-  if (!response.ok || payload.error || payload.status_code !== response.status) {
+  // 只有 HTTP 成功且业务 code === 0 才视为成功。
+  if (!response.ok || payload.code !== ErrorCode.SUCCESS) {
     throw createApiError(response.status, payload, response)
   }
 
   return payload
 }
 
+/** 发送请求并返回完整统一响应，适合需要读取 message 的场景。 */
 export function request<T>(path: string, options: ApiRequestOptions = {}): Promise<ApiResponse<T>> {
   return executeRequest<T>(path, options, false)
 }
 
+/** 发送请求并只返回 data；data=null 视为接口契约异常。 */
 export async function requestData<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const response = await request<T>(path, options)
   if (response.data === null) {
     throw new ApiError({
-      statusCode: response.status_code,
-      code: 'INVALID_RESPONSE',
+      statusCode: 200,
+      code: ErrorCode.INVALID_RESPONSE,
       message: '服务响应中没有可用的结果',
-      requestId: response.request_id,
+      requestId: '',
     })
   }
   return response.data

@@ -1,3 +1,4 @@
+import { ErrorCode } from './error-codes'
 import { ApiError, requestData, type ApiResponse } from './http'
 import { streamSse } from './stream'
 import type { Message, MessageUsage, Paginated } from '@/types/models'
@@ -7,6 +8,7 @@ export interface SendMessagePayload {
   content: string
 }
 
+/** 前端聊天状态机消费的标准化 SSE 事件。 */
 export type MessageStreamEvent =
   | {
       type: 'message.started'
@@ -37,16 +39,24 @@ export type MessageStreamEvent =
 
 function streamErrorFromPayload(data: unknown): ApiError {
   const payload = data as Partial<ApiResponse<unknown>> | undefined
+  const code = typeof payload?.code === 'number' ? payload.code : ErrorCode.LLM_UPSTREAM_ERROR
+
   return new ApiError({
-    statusCode: payload?.status_code ?? 502,
-    code: payload?.error?.code ?? 'LLM_UPSTREAM_ERROR',
+    // SSE 已经开始后 HTTP 状态无法再修改；超时映射为 504，其余上游异常映射为 502。
+    statusCode: code === ErrorCode.LLM_UPSTREAM_TIMEOUT ? 504 : 502,
+    code,
     message: payload?.message ?? 'AI 回复生成失败',
-    details: payload?.error?.details,
-    requestId: payload?.request_id ?? '',
-    debug: payload?.debug,
+    data: payload?.data,
+    requestId: '',
   })
 }
 
+/**
+ * 把通用 SSE 事件映射为聊天事件。
+ *
+ * 页面层不需要知道后端用了哪个模型厂商或什么响应协议；
+ * message.failed 会转换为统一的 ApiError，由聊天 Composable 标记消息失败。
+ */
 async function* mapStreamEvents(
   path: string,
   options: { method: string; json?: unknown; signal?: AbortSignal },
@@ -81,6 +91,7 @@ async function* mapStreamEvents(
       case 'message.failed':
         throw streamErrorFromPayload(sse.data)
       default:
+        // 忽略未知事件，方便后端以后增加非破坏性的新事件。
         break
     }
   }

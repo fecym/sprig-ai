@@ -1,3 +1,9 @@
+/**
+ * LLM 配置页面状态编排。
+ *
+ * 所有配置列表和操作状态都属于页面级数据，不放进 Pinia；
+ * API Key 的替换/保留/清除规则在这里集中处理，避免表单组件误解 update 语义。
+ */
 import { useMessage } from 'naive-ui'
 import { ref } from 'vue'
 
@@ -56,6 +62,7 @@ export function useLLMConfigs() {
     }
   }
 
+  /** 测试连接无论成功失败都重新加载配置，使 last_test_status 和最近测试时间保持同步。 */
   async function testConfig(configId: string): Promise<void> {
     testingId.value = configId
     try {
@@ -69,6 +76,7 @@ export function useLLMConfigs() {
     }
   }
 
+  /** 默认配置只能是启用状态；切换默认时后端会取消同一用户的其他默认标记。 */
   async function setDefaultConfig(configId: string): Promise<void> {
     const config = configs.value.find((item) => item.id === configId)
     if (!config || !config.enabled) {
@@ -84,6 +92,7 @@ export function useLLMConfigs() {
     }
   }
 
+  /** 停用配置时必须同时取消默认标记；启用时保留原有默认状态。 */
   async function toggleConfig(configId: string): Promise<void> {
     const config = configs.value.find((item) => item.id === configId)
     if (!config) {

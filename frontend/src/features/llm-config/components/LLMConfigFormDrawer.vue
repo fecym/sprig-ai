@@ -173,6 +173,7 @@ async function handleSubmit(): Promise<void> {
   }
   validationError.value = ''
 
+  // 先构造公共字段；api_key 仅在需要替换或清除时才显式传入，留空表示沿用原密钥。
   const payload: LLMConfigInput = {
     name: form.name.trim(),
     protocol: form.protocol,

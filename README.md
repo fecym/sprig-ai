@@ -2,13 +2,14 @@
 
 基础 AI 聊天应用，前端使用 Vue 3，后端使用 FastAPI，数据库使用 PostgreSQL。
 
-当前仓库已完成前端全部页面和本地 Mock 交互，后端仍处于基础架构阶段，仅包含工程分层、运行配置、统一响应与异常基础能力、日志基础能力和健康检查，真实业务接口由后端继续补充。
+当前仓库已完成前端全部页面和本地 Mock 交互，后端已完成基础架构、统一响应与日志能力，以及一个从数据库模型到 FastAPI 接口的完整示例模块；正式业务接口由后端继续补充。
 
 ## 文档
 
-- [业务需求设计文档](docs/business-requirements.md)
-- [技术架构设计文档](docs/technical-architecture.md)
-- [前端 API 接入契约](docs/frontend-api-contract.md)
+- [业务需求设计文档](docs/业务需求设计文档.md)
+- [技术架构设计文档](docs/技术架构设计文档.md)
+- [前端接口接入契约](docs/前端接口接入契约.md)
+- [从模型到接口完整示例](docs/从模型到接口示例.md)
 
 ## 目录
 
@@ -57,6 +58,7 @@ uvicorn app.main:app --reload
 
 - API：`http://127.0.0.1:8000/api/v1/health`
 - OpenAPI：`http://127.0.0.1:8000/docs`
+- 示例接口：`http://127.0.0.1:8000/api/v1/demo/notes`
 
 常用检查：
 
@@ -66,7 +68,7 @@ ruff check .
 mypy app
 ```
 
-数据库迁移文件由 Alembic 管理。当前阶段没有业务表，后续实现数据模型时再生成首个迁移。
+数据库迁移文件由 Alembic 管理。当前首个迁移只创建用于流程演示的 `demo_notes` 表，正式业务表将在后续模块中逐步添加。
 
 ## 本地 PostgreSQL
 
