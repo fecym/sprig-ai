@@ -1,3 +1,5 @@
+import { useSessionStore } from '@/stores/session'
+
 import { getAuthBridge } from './auth-bridge'
 import { buildApiUrl } from './config'
 import { ErrorCode } from './error-codes'
@@ -49,19 +51,8 @@ function parseSseFrame(rawFrame: string): SseEvent | null {
   return { event, data }
 }
 
-async function openStream(
-  path: string,
-  options: ApiRequestOptions,
-  hasRetried: boolean,
-): Promise<Response> {
-  const {
-    auth = true,
-    retryOnUnauthorized = true,
-    json,
-    headers: inputHeaders,
-    body,
-    ...init
-  } = options
+async function openStream(path: string, options: ApiRequestOptions): Promise<Response> {
+  const { auth = true, json, headers: inputHeaders, body, ...init } = options
   const headers = new Headers(inputHeaders)
   headers.set('Accept', 'text/event-stream')
 
@@ -72,7 +63,7 @@ async function openStream(
   }
 
   if (auth) {
-    const accessToken = getAuthBridge().getAccessToken()
+    const accessToken = useSessionStore().accessToken
     if (accessToken) {
       headers.set('Authorization', `Bearer ${accessToken}`)
     }
@@ -84,7 +75,6 @@ async function openStream(
       ...init,
       headers,
       body: requestBody,
-      credentials: init.credentials ?? 'include',
     })
   } catch (error) {
     // 用户主动停止生成时保留 AbortError，页面不需要提示“网络失败”。
@@ -99,18 +89,9 @@ async function openStream(
     })
   }
 
-  // 在流真正开始前，401 仍可按普通接口一样刷新一次并重试。
-  if (response.status === 401 && auth && retryOnUnauthorized && !hasRetried) {
-    const bridge = getAuthBridge()
-    try {
-      const refreshedToken = await bridge.refreshAccessToken()
-      if (refreshedToken) {
-        return openStream(path, options, true)
-      }
-    } catch {
-      // 刷新失败时交给下面的 onAuthExpired 清理登录态。
-    }
-    bridge.onAuthExpired()
+  // 没有 refresh token：流开始前收到 401 直接清理登录态。
+  if (response.status === 401 && auth) {
+    getAuthBridge().onAuthExpired()
   }
 
   if (!response.ok) {
@@ -130,7 +111,7 @@ export async function* streamSse(
   path: string,
   options: ApiRequestOptions = {},
 ): AsyncGenerator<SseEvent> {
-  const response = await openStream(path, options, false)
+  const response = await openStream(path, options)
   if (!response.body) {
     throw new ApiError({
       statusCode: response.status,

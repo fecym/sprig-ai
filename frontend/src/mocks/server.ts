@@ -35,9 +35,7 @@ import type {
   MockUserTokenRecord,
 } from './types'
 
-const SESSION_KEY = 'sprig_ai_mock_refresh_v1'
 const ACCESS_TOKEN_PREFIX = 'mock-access.'
-const REFRESH_TOKEN_PREFIX = 'mock-refresh.'
 const cancelledMessageIds = new Set<string>()
 const encoder = new TextEncoder()
 
@@ -225,11 +223,11 @@ function normalizePhone(phone: string | null | undefined): string | null {
   return value || null
 }
 
-function findUserByIdentifier(
+function findUserByUsernameOrPhone(
   database: MockDatabase,
-  identifier: string,
+  loginName: string,
 ): MockUserRecord | undefined {
-  const normalized = identifier.trim()
+  const normalized = loginName.trim()
   const normalizedPhone = normalizePhone(normalized)
   return database.users.find(
     (user) =>
@@ -238,67 +236,66 @@ function findUserByIdentifier(
   )
 }
 
-function requireAuth(
-  database: MockDatabase,
-  init?: RequestInit,
-): { user: MockUserRecord; token: MockUserTokenRecord } {
+function requireAuth(database: MockDatabase, init?: RequestInit): MockUserRecord {
   const accessToken = getBearerToken(init)
   if (!accessToken?.startsWith(ACCESS_TOKEN_PREFIX)) {
     throw new MockHttpError(401, ErrorCode.AUTH_TOKEN_INVALID, '登录状态无效，请重新登录')
   }
 
-  const tokenId = accessToken.slice(ACCESS_TOKEN_PREFIX.length)
-  const token = database.user_tokens.find((item) => item.id === tokenId)
-  if (!token) {
+  // Mock token 格式：mock-access.<user_id>.<jti>。
+  const raw = accessToken.slice(ACCESS_TOKEN_PREFIX.length)
+  const separatorIndex = raw.indexOf('.')
+  const userId = separatorIndex >= 0 ? raw.slice(0, separatorIndex) : ''
+  const jti = separatorIndex >= 0 ? raw.slice(separatorIndex + 1) : ''
+  if (!userId || !jti) {
     throw new MockHttpError(401, ErrorCode.AUTH_TOKEN_INVALID, '登录状态无效，请重新登录')
   }
-  if (token.revoked_at) {
+
+  const user = database.users.find((item) => item.id === userId)
+  if (!user) {
+    throw new MockHttpError(401, ErrorCode.AUTH_TOKEN_INVALID, '登录状态无效，请重新登录')
+  }
+
+  // 单会话：每个用户只保留一条 user_token；新登录会替换 jti。
+  // 旧 token 的 jti 与当前 user_token 不一致时，直接视为会话已被替换。
+  const token = database.user_tokens.find((item) => item.user_id === userId)
+  if (!token || token.jti !== jti) {
     throw new MockHttpError(401, ErrorCode.AUTH_SESSION_REVOKED, '登录状态已失效，请重新登录')
   }
-  if (new Date(token.refresh_expires_at).getTime() <= Date.now()) {
+  if (new Date(token.expires_at).getTime() <= Date.now()) {
     throw new MockHttpError(401, ErrorCode.AUTH_TOKEN_EXPIRED, '登录状态已过期，请重新登录')
   }
-
-  const user = database.users.find((item) => item.id === token.user_id)
-  if (!user || user.status !== 'active') {
+  if (user.status !== 'active') {
     throw new MockHttpError(403, ErrorCode.ACCOUNT_DISABLED, '账号当前不可用')
   }
-  return { user, token }
+  return user
 }
 
-/** 创建一个模拟登录会话，并把 refresh token 记录到 sessionStorage，模拟 HttpOnly Cookie。 */
-function buildAuthSession(
-  database: MockDatabase,
-  user: MockUserRecord,
-  token: MockUserTokenRecord,
-): AuthSession {
-  window.sessionStorage.setItem(SESSION_KEY, `${REFRESH_TOKEN_PREFIX}${token.id}`)
-  saveMockDatabase(database)
-  return {
-    access_token: `${ACCESS_TOKEN_PREFIX}${token.id}`,
-    token_type: 'Bearer',
-    expires_in: 1800,
-    user: toPublicUser(user),
-  }
-}
-
+/**
+ * 创建单会话 token 记录。
+ *
+ * 单账号只保留一条 user_token：
+ * - 重新登录会覆盖旧记录的 jti 和 expires_at；
+ * - 旧 JWT 的 jti 与数据库不一致，立即失效；
+ * - 没有 refresh token，过期后直接重新登录。
+ */
 function issueSession(database: MockDatabase, user: MockUserRecord): AuthSession {
   const now = Date.now()
+  const expiresAt = new Date(now + 24 * 60 * 60 * 1000).toISOString()
   const token: MockUserTokenRecord = {
-    id: nextId('token'),
     user_id: user.id,
-    refresh_jti: nextId('jti'),
-    issued_at: new Date(now).toISOString(),
-    refresh_expires_at: new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString(),
-    revoked_at: null,
-    revoke_reason: null,
+    jti: nextId('jti'),
+    expires_at: expiresAt,
   }
-  database.user_tokens.push(token)
-  return buildAuthSession(database, user, token)
-}
 
-function getRefreshToken(): string | null {
-  return window.sessionStorage.getItem(SESSION_KEY)
+  database.user_tokens = database.user_tokens.filter((item) => item.user_id !== user.id)
+  database.user_tokens.push(token)
+  saveMockDatabase(database)
+
+  return {
+    access_token: `${ACCESS_TOKEN_PREFIX}${user.id}.${token.jti}`,
+    user: toPublicUser(user),
+  }
 }
 
 function getConversationForUser(
@@ -684,7 +681,7 @@ function prepareMessageStream(
   return buildMessageStreamResponse(userMessage, assistantMessage, replyText, requestId, signal)
 }
 
-/** 登录、注册、刷新、退出等认证接口的 Mock 实现。 */
+/** 登录、注册、退出等认证接口的 Mock 实现。 */
 async function handleAuthRoute(
   segments: string[],
   method: string,
@@ -720,10 +717,10 @@ async function handleAuthRoute(
       username &&
       database.users.some((user) => user.username?.toLowerCase() === username.toLowerCase())
     ) {
-      throw new MockHttpError(409, ErrorCode.RESOURCE_CONFLICT, '该用户名已被占用')
+      throw new MockHttpError(409, ErrorCode.RESOURCE_ALREADY_EXISTS, '该用户名已被占用')
     }
     if (phone && database.users.some((user) => user.phone === phone)) {
-      throw new MockHttpError(409, ErrorCode.RESOURCE_CONFLICT, '该手机号已被占用')
+      throw new MockHttpError(409, ErrorCode.RESOURCE_ALREADY_EXISTS, '该手机号已被占用')
     }
 
     const user: MockUserRecord = {
@@ -742,14 +739,14 @@ async function handleAuthRoute(
   }
 
   if (segments[1] === 'login' && method === 'POST') {
-    const body = parseBody<{ identifier?: string; password?: string }>(init)
-    const identifier = body.identifier?.trim() ?? ''
+    const body = parseBody<{ username?: string; password?: string }>(init)
+    const loginName = body.username?.trim() ?? ''
     const password = body.password ?? ''
-    if (!identifier || !password) {
+    if (!loginName || !password) {
       throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '请输入用户名/手机号和密码')
     }
 
-    const user = findUserByIdentifier(database, identifier)
+    const user = findUserByUsernameOrPhone(database, loginName)
     if (!user || user.password !== password) {
       throw new MockHttpError(401, ErrorCode.AUTH_INVALID_CREDENTIALS, '用户名、手机号或密码错误')
     }
@@ -760,53 +757,16 @@ async function handleAuthRoute(
     return successResponse(issueSession(database, user), requestId)
   }
 
-  if (segments[1] === 'refresh' && method === 'POST') {
-    const refreshToken = getRefreshToken()
-    if (!refreshToken?.startsWith(REFRESH_TOKEN_PREFIX)) {
-      throw new MockHttpError(401, ErrorCode.AUTH_TOKEN_EXPIRED, '登录状态已过期，请重新登录')
-    }
-
-    const tokenId = refreshToken.slice(REFRESH_TOKEN_PREFIX.length)
-    const token = database.user_tokens.find(
-      (item) => item.id === tokenId && item.revoked_at === null,
-    )
-    if (!token || new Date(token.refresh_expires_at).getTime() <= Date.now()) {
-      throw new MockHttpError(401, ErrorCode.AUTH_TOKEN_EXPIRED, '登录状态已过期，请重新登录')
-    }
-
-    const user = database.users.find((item) => item.id === token.user_id)
-    if (!user || user.status !== 'active') {
-      throw new MockHttpError(403, ErrorCode.ACCOUNT_DISABLED, '账号当前不可用')
-    }
-
-    return successResponse(buildAuthSession(database, user, token), requestId)
-  }
-
   if (segments[1] === 'logout' && method === 'POST') {
-    const { token } = requireAuth(database, init)
-    token.revoked_at = nowIso()
-    token.revoke_reason = 'logout'
+    const user = requireAuth(database, init)
+    // 单会话退出：删除该用户唯一的 user_token，原 JWT 随即失效。
+    database.user_tokens = database.user_tokens.filter((item) => item.user_id !== user.id)
     saveMockDatabase(database)
-    window.sessionStorage.removeItem(SESSION_KEY)
-    return successResponse(null, requestId)
-  }
-
-  if (segments[1] === 'logout-all' && method === 'POST') {
-    const { user } = requireAuth(database, init)
-    const now = nowIso()
-    for (const token of database.user_tokens) {
-      if (token.user_id === user.id && !token.revoked_at) {
-        token.revoked_at = now
-        token.revoke_reason = 'logout_all'
-      }
-    }
-    saveMockDatabase(database)
-    window.sessionStorage.removeItem(SESSION_KEY)
     return successResponse(null, requestId)
   }
 
   if (segments[1] === 'me' && method === 'GET') {
-    const { user } = requireAuth(database, init)
+    const user = requireAuth(database, init)
     return successResponse(toPublicUser(user), requestId)
   }
 
@@ -825,7 +785,7 @@ async function handleLLMConfigRoute(
     return null
   }
 
-  const { user } = requireAuth(database, init)
+  const user = requireAuth(database, init)
 
   if (segments.length === 1 && method === 'GET') {
     const items = database.llm_configs
@@ -864,7 +824,7 @@ async function handleLLMConfigRoute(
       if (referenced) {
         throw new MockHttpError(
           409,
-          ErrorCode.RESOURCE_CONFLICT,
+          ErrorCode.RESOURCE_IN_USE,
           '该配置正在被会话引用，请先停用或切换会话模型',
         )
       }
@@ -936,7 +896,7 @@ async function handleConversationRoute(
     return null
   }
 
-  const { user } = requireAuth(database, init)
+  const user = requireAuth(database, init)
 
   if (segments.length === 1) {
     if (method === 'GET') {
@@ -1045,7 +1005,7 @@ async function handleAISettingsRoute(
     return null
   }
 
-  const { user } = requireAuth(database, init)
+  const user = requireAuth(database, init)
   const conversation = getConversationForUser(database, user, decodeURIComponent(segments[1]))
   const settings = getAISettingsForConversation(database, conversation.id)
 
@@ -1096,7 +1056,7 @@ async function handleMessageRoutes(
     return null
   }
 
-  const { user } = requireAuth(database, init)
+  const user = requireAuth(database, init)
   const conversation = getConversationForUser(database, user, decodeURIComponent(segments[1]))
 
   if (segments.length === 3 && method === 'GET') {
@@ -1134,7 +1094,7 @@ async function handleMessageRoutes(
           item.client_message_id === body.client_message_id,
       )
     ) {
-      throw new MockHttpError(409, ErrorCode.RESOURCE_CONFLICT, '该消息已经发送，请勿重复提交')
+      throw new MockHttpError(409, ErrorCode.IDEMPOTENCY_CONFLICT, '该消息已经发送，请勿重复提交')
     }
     if (!conversation.llm_config_id) {
       throw new MockHttpError(
@@ -1239,7 +1199,7 @@ async function handleMessageRoutes(
       throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, '消息不存在')
     }
     if (!['failed', 'canceled', 'interrupted'].includes(message.status)) {
-      throw new MockHttpError(409, ErrorCode.RESOURCE_CONFLICT, '当前消息状态不支持重试')
+      throw new MockHttpError(409, ErrorCode.OPERATION_NOT_ALLOWED, '当前消息状态不支持重试')
     }
 
     const userMessage = database.messages.find(
@@ -1292,7 +1252,7 @@ async function routeRequest(
     segments.length === 2 &&
     method === 'PATCH'
   ) {
-    const { user } = requireAuth(database, init)
+    const user = requireAuth(database, init)
     const body = parseBody<{ display_name?: string }>(init)
     const displayName = body.display_name?.trim() ?? ''
     if (!displayName || displayName.length > 50) {

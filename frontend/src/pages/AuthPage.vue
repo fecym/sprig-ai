@@ -119,14 +119,14 @@ async function handleLogin(): Promise<void> {
     return
   }
 
-  const user = await login({
-    identifier: loginModel.identifier.trim(),
+  const session = await login({
+    username: loginModel.identifier.trim(),
     password: loginModel.password,
   })
-  if (!user) {
+  if (!session) {
     return
   }
-  sessionStore.setUser(user)
+  sessionStore.setSession(session.access_token, session.user)
   await router.replace(getRedirectPath())
 }
 
@@ -142,16 +142,16 @@ async function handleRegister(): Promise<void> {
     return
   }
 
-  const user = await register({
+  const session = await register({
     username: registerModel.username.trim() || undefined,
     phone: registerModel.phone.trim() || undefined,
     password: registerModel.password,
     display_name: registerModel.displayName.trim() || undefined,
   })
-  if (!user) {
+  if (!session) {
     return
   }
-  sessionStore.setUser(user)
+  sessionStore.setSession(session.access_token, session.user)
   await router.replace('/chat')
 }
 </script>

@@ -4,19 +4,16 @@
  */
 import { ref } from 'vue'
 
-import { authService } from '@/features/auth/services/auth-service'
 import type { LoginPayload, RegisterPayload } from '@/api/auth'
-import type { User } from '@/types/models'
-
-function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : '操作失败，请稍后重试'
-}
+import { authService } from '@/features/auth/services/auth-service'
+import type { AuthSession } from '@/types/models'
+import { getErrorMessage } from '@/utils/error'
 
 export function useAuthPage() {
   const isSubmitting = ref(false)
   const errorMessage = ref('')
 
-  async function login(payload: LoginPayload): Promise<User | null> {
+  async function login(payload: LoginPayload): Promise<AuthSession | null> {
     isSubmitting.value = true
     errorMessage.value = ''
     try {
@@ -29,7 +26,7 @@ export function useAuthPage() {
     }
   }
 
-  async function register(payload: RegisterPayload): Promise<User | null> {
+  async function register(payload: RegisterPayload): Promise<AuthSession | null> {
     isSubmitting.value = true
     errorMessage.value = ''
     try {

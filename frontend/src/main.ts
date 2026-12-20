@@ -13,6 +13,6 @@ const app = createApp(App)
 const pinia = createPinia()
 
 app.use(pinia)
-await initializeApplication(pinia, router)
+initializeApplication(pinia, router)
 app.use(router)
 app.mount('#app')

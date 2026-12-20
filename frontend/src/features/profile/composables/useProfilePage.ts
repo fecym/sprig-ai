@@ -40,22 +40,10 @@ export function useProfilePage() {
     }
   }
 
-  async function logoutAll(): Promise<void> {
-    isLoggingOut.value = true
-    try {
-      await authService.logoutAll()
-    } catch {
-      // Local logout should still succeed when the session has already expired.
-    } finally {
-      isLoggingOut.value = false
-    }
-  }
-
   return {
     isSaving,
     isLoggingOut,
     updateDisplayName,
     logoutCurrent,
-    logoutAll,
   }
 }

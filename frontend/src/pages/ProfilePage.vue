@@ -33,7 +33,7 @@ import { formatDateTime, getInitials } from '@/utils/format'
 const router = useRouter()
 const dialog = useDialog()
 const sessionStore = useSessionStore()
-const { isSaving, isLoggingOut, updateDisplayName, logoutCurrent, logoutAll } = useProfilePage()
+const { isSaving, isLoggingOut, updateDisplayName, logoutCurrent } = useProfilePage()
 
 const formRef = ref<FormInst | null>(null)
 const profileForm = reactive({
@@ -75,27 +75,14 @@ async function handleSaveProfile(): Promise<void> {
 
 function confirmLogout(): void {
   dialog.warning({
-    title: '退出当前账号',
-    content: '只会退出当前设备上的登录会话，其他设备不受影响。',
+    // 项目采用单会话登录，退出当前账号就是退出该账号唯一有效会话。
+    title: '退出登录',
+    content: '退出后当前账号的登录会话立即失效，需要重新登录。',
     positiveText: '退出登录',
     negativeText: '取消',
     onPositiveClick: async () => {
       await logoutCurrent()
-      sessionStore.clearUser()
-      await router.replace({ name: 'login' })
-    },
-  })
-}
-
-function confirmLogoutAll(): void {
-  dialog.error({
-    title: '退出全部设备',
-    content: '该账号在所有设备上的登录会话都会立即失效，需要重新登录。',
-    positiveText: '退出全部设备',
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      await logoutAll()
-      sessionStore.clearUser()
+      sessionStore.clearSession()
       await router.replace({ name: 'login' })
     },
   })
@@ -204,8 +191,8 @@ function confirmLogoutAll(): void {
             <div>
               <p>登录凭证</p>
               <span>
-                当前账号使用 JWT 单点登录。Access Token 仅保存在页面内存，Refresh Token 由 HttpOnly
-                Cookie 管理。
+                当前账号使用 JWT 单点登录。Access Token 保存在 Pinia 并同步到 localStorage；
+                项目没有 Refresh Token，Token 失效或账号在其他设备登录后需要重新登录。
               </span>
             </div>
           </div>
@@ -216,7 +203,7 @@ function confirmLogoutAll(): void {
             <span class="profile-card__icon"><ShieldCheck :size="18" /></span>
             <div>
               <h2>登录会话</h2>
-              <p>退出后，对应会话中的 JWT 将立即失效。</p>
+              <p>单点登录只保留一个有效会话；其他设备重新登录后，当前会话会立即失效。</p>
             </div>
           </div>
 
@@ -224,27 +211,14 @@ function confirmLogoutAll(): void {
             <div class="session-row">
               <span class="session-row__icon"><Laptop :size="18" /></span>
               <div class="session-row__copy">
-                <p>当前设备</p>
-                <span>退出后当前页面的 Access Token 和 Refresh Token 都会被清除。</span>
+                <p>当前登录会话</p>
+                <span>退出时前端清理 Access Token，服务端删除当前 user_token 记录。</span>
               </div>
               <NButton secondary :loading="isLoggingOut" @click="confirmLogout">
                 <template #icon>
                   <LogOut :size="15" />
                 </template>
-                退出当前账号
-              </NButton>
-            </div>
-
-            <div class="session-row">
-              <span class="session-row__icon session-row__icon--danger">
-                <ShieldCheck :size="18" />
-              </span>
-              <div class="session-row__copy">
-                <p>全部设备</p>
-                <span>吊销这个账号在所有设备上的登录会话，适合发现账号异常时使用。</span>
-              </div>
-              <NButton secondary type="error" :loading="isLoggingOut" @click="confirmLogoutAll">
-                退出全部设备
+                退出登录
               </NButton>
             </div>
           </div>
@@ -465,10 +439,6 @@ function confirmLogoutAll(): void {
   padding: 15px;
 }
 
-.session-row + .session-row {
-  border-top: 1px solid var(--color-border-subtle, #dde5df);
-}
-
 .session-row__icon {
   display: grid;
   width: 38px;
@@ -478,11 +448,6 @@ function confirmLogoutAll(): void {
   border-radius: 11px;
   background: var(--color-surface-subtle, #eef4ef);
   color: var(--color-brand-primary, #2f7d5b);
-}
-
-.session-row__icon--danger {
-  background: rgb(196 75 75 / 9%);
-  color: var(--color-error, #c44b4b);
 }
 
 .session-row__copy {

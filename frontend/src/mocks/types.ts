@@ -11,14 +11,14 @@ export interface MockUserRecord extends User {
   password: string
 }
 
+/**
+ * 单会话 token 表模拟。
+ * 与后端 user_token 表保持一致，只保存用户、jti 和过期时间。
+ */
 export interface MockUserTokenRecord {
-  id: string
   user_id: string
-  refresh_jti: string
-  issued_at: string
-  refresh_expires_at: string
-  revoked_at: string | null
-  revoke_reason: string | null
+  jti: string
+  expires_at: string
 }
 
 export type MockLLMConfigRecord = LLMConfig & {

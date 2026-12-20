@@ -50,7 +50,7 @@ async function handleUserAction(key: string): Promise<void> {
       // Local session is still cleared if the server session has already expired.
     } finally {
       // 服务端会话可能已经过期，但前端仍应清理本地状态并回到登录页。
-      sessionStore.clearUser()
+      sessionStore.clearSession()
       await router.replace({ name: 'login' })
     }
   }

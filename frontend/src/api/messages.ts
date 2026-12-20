@@ -1,4 +1,5 @@
-import { ErrorCode } from './error-codes'
+import { getAuthBridge } from './auth-bridge'
+import { ErrorCode, isAuthSessionErrorCode } from './error-codes'
 import { ApiError, requestData, type ApiResponse } from './http'
 import { streamSse } from './stream'
 import type { Message, MessageUsage, Paginated } from '@/types/models'
@@ -88,8 +89,14 @@ async function* mapStreamEvents(
           data: sse.data as { message: Message },
         }
         break
-      case 'message.failed':
-        throw streamErrorFromPayload(sse.data)
+      case 'message.failed': {
+        const error = streamErrorFromPayload(sse.data)
+        // SSE 已建立后 HTTP 401 无法再触发，若后端报告会话失效，这里主动清理登录态。
+        if (isAuthSessionErrorCode(error.code)) {
+          getAuthBridge().onAuthExpired()
+        }
+        throw error
+      }
       default:
         // 忽略未知事件，方便后端以后增加非破坏性的新事件。
         break

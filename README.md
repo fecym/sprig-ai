@@ -10,13 +10,15 @@
 - [技术架构设计文档](docs/技术架构设计文档.md)
 - [前端接口接入契约](docs/前端接口接入契约.md)
 - [从模型到接口完整示例](docs/从模型到接口示例.md)
+- [通用业务状态码](docs/通用业务状态码.md)
+- [后端依赖管理说明](docs/后端依赖管理说明.md)
 
 ## 目录
 
 ```text
 sprig-ai/
 ├─ frontend/      Vue 3 + TypeScript + Vite + Naive UI + Tailwind CSS
-├─ backend/       FastAPI + SQLAlchemy + Alembic
+├─ backend/       FastAPI + SQLAlchemy + Alembic + uv
 ├─ deploy/        本地基础设施配置
 └─ docs/          架构与业务文档
 ```
@@ -43,16 +45,17 @@ pnpm build
 
 ## 后端开发
 
-要求：Python 3.12+。
+要求：Python 3.12+、uv。
 
 ```bash
 cd backend
-python3.12 -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
+uv sync
 cp .env.example .env
-uvicorn app.main:app --reload
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload
 ```
+
+`uv sync` 会根据 `pyproject.toml` 和 `uv.lock` 创建 `.venv`，同时安装运行时依赖和 `dev` 开发依赖。
 
 默认地址：
 
@@ -63,10 +66,20 @@ uvicorn app.main:app --reload
 常用检查：
 
 ```bash
-pytest
-ruff check .
-mypy app
+uv run pytest -q
+uv run ruff check .
+uv run mypy app
 ```
+
+新增依赖统一使用 uv，不要只执行 `pip install`：
+
+```bash
+uv add redis           # 新增运行时依赖
+uv add --dev pytest-cov # 新增开发依赖
+uv remove redis        # 删除依赖
+```
+
+`pyproject.toml`、`uv.lock` 的职责、各依赖管理方式的对比以及为什么选择 uv，见 [后端依赖管理说明](docs/后端依赖管理说明.md)。
 
 数据库迁移文件由 Alembic 管理。当前首个迁移只创建用于流程演示的 `demo_notes` 表，正式业务表将在后续模块中逐步添加。
 

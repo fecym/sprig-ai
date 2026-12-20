@@ -15,7 +15,7 @@ import type {
 } from './types'
 
 const DATABASE_KEY = 'sprig_ai_mock_database_v1'
-const DATABASE_VERSION = 1
+const DATABASE_VERSION = 2
 const DEMO_USER_ID = 'user_demo'
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE

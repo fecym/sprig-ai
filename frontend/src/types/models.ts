@@ -10,10 +10,12 @@ export interface User {
   created_at: string
 }
 
+/**
+ * 单会话登录响应。
+ * 项目没有 refresh token，只返回唯一的 access token 和用户摘要。
+ */
 export interface AuthSession {
   access_token: string
-  token_type: 'Bearer'
-  expires_in: number
   user: User
 }
 

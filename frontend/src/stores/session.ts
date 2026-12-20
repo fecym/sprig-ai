@@ -2,29 +2,88 @@ import { defineStore } from 'pinia'
 
 import type { User } from '@/types/models'
 
+const TOKEN_STORAGE_KEY = 'sprig_ai_access_token'
+const USER_STORAGE_KEY = 'sprig_ai_current_user'
+
+function readToken(): string | null {
+  if (typeof window === 'undefined') {
+    return null
+  }
+  return window.localStorage.getItem(TOKEN_STORAGE_KEY)
+}
+
+function readUser(): User | null {
+  if (typeof window === 'undefined') {
+    return null
+  }
+  const raw = window.localStorage.getItem(USER_STORAGE_KEY)
+  if (!raw) {
+    return null
+  }
+  try {
+    return JSON.parse(raw) as User
+  } catch {
+    window.localStorage.removeItem(USER_STORAGE_KEY)
+    return null
+  }
+}
+
+function persistToken(token: string | null): void {
+  if (typeof window === 'undefined') {
+    return
+  }
+  if (token) {
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, token)
+  } else {
+    window.localStorage.removeItem(TOKEN_STORAGE_KEY)
+  }
+}
+
+function persistUser(user: User | null): void {
+  if (typeof window === 'undefined') {
+    return
+  }
+  if (user) {
+    window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user))
+  } else {
+    window.localStorage.removeItem(USER_STORAGE_KEY)
+  }
+}
+
 /**
- * 只保存跨页面共享的登录摘要。
+ * 当前登录用户和单会话 JWT。
  *
- * 注意：该 Store 不导入 API 模块，也不负责发起登录或刷新请求；
- * 登录、刷新、退出等业务流程由 features/auth/services 完成后再更新这里的状态。
+ * 项目采用单账号单会话：后端 user_token 表只保存 user_id、jti、expires_at。
+ * 前端没有 refresh token，登录后直接把 JWT 和用户摘要保存到 Pinia，并同步
+ * localStorage 用于页面刷新后的登录态恢复。
+ *
+ * 说明：localStorage 方案实现简单，但需要防范 XSS。当前聊天 Markdown 已禁用原始 HTML
+ * 并通过 DOMPurify 过滤；如果后续安全要求提高，可以再切换为 HttpOnly Cookie。
  */
 export const useSessionStore = defineStore('session', {
   state: () => ({
-    currentUser: null as User | null,
-    isInitialized: false,
+    accessToken: readToken(),
+    currentUser: readUser(),
   }),
   getters: {
-    isAuthenticated: (state) => state.currentUser !== null,
+    isAuthenticated: (state) => Boolean(state.accessToken && state.currentUser),
   },
   actions: {
+    setSession(accessToken: string, user: User) {
+      this.accessToken = accessToken
+      this.currentUser = user
+      persistToken(accessToken)
+      persistUser(user)
+    },
     setUser(user: User) {
       this.currentUser = user
+      persistUser(user)
     },
-    clearUser() {
+    clearSession() {
+      this.accessToken = null
       this.currentUser = null
-    },
-    markInitialized() {
-      this.isInitialized = true
+      persistToken(null)
+      persistUser(null)
     },
   },
 })
