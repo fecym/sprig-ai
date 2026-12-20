@@ -46,12 +46,13 @@ pnpm build
 
 ## 后端开发
 
-要求：Python 3.12+、uv。
+要求：Python 3.12+、uv、PostgreSQL。首次使用本机 PostgreSQL 时，先创建数据库并在 `backend/.env` 中配置本机账号，再执行迁移：
 
 ```bash
 cd backend
 uv sync
-cp .env.example .env
+test -f .env || cp .env.example .env
+# 编辑 .env，将 DATABASE_URL 改为本机 PostgreSQL 账号
 uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
 ```
@@ -86,10 +87,28 @@ uv remove redis        # 删除依赖
 
 ## 本地 PostgreSQL
 
-如果本机已安装 Docker，可以使用：
+项目默认使用本机 PostgreSQL，不依赖 Docker。首次使用时确认服务已经启动，并创建一次 `sprig_ai` 数据库：
+
+```bash
+# Homebrew PostgreSQL 的 psql 可能不在默认 PATH 中
+export PATH="/opt/homebrew/bin:$PATH"
+
+pg_isready -h localhost -p 5432
+createdb -h localhost -p 5432 -U "$USER" sprig_ai
+
+cd backend
+test -f .env || cp .env.example .env
+# 修改 .env 中的 DATABASE_URL 为本机 PostgreSQL 账号
+uv run alembic upgrade head
+uv run alembic current
+```
+
+`uv run alembic current` 输出 `20261217_0001 (head)`，并且数据库中存在 `alembic_version` 和 `demo_notes`，就表示首次初始化完成。
+
+如果更希望使用 Docker，也可以选择：
 
 ```bash
 docker compose -f deploy/docker-compose.dev.yml up -d
 ```
 
-默认连接信息见 `backend/.env.example` 与 `deploy/docker-compose.dev.yml`。
+Docker Compose 默认使用 `sprig / sprig`，与本机 PostgreSQL 二选一。完整排查步骤见 [数据库迁移说明](docs/数据库迁移说明.md)。
