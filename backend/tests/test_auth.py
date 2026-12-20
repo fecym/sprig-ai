@@ -73,6 +73,7 @@ async def test_register_and_login_flow(auth_client: AsyncClient) -> None:
     assert duplicate_response.status_code == 409
     assert duplicate_response.json()["code"] == ErrorCode.RESOURCE_ALREADY_EXISTS
 
+    access_tokens: list[str] = []
     for login_name in ("alice", "13800000001"):
         login_response = await auth_client.post(
             "/api/v1/auth/login",
@@ -86,6 +87,27 @@ async def test_register_and_login_flow(auth_client: AsyncClient) -> None:
         assert login_body["code"] == ErrorCode.SUCCESS
         assert login_body["data"]["access_token"]
         assert login_body["data"]["user"]["id"] == user["id"]
+        access_tokens.append(login_body["data"]["access_token"])
+
+    missing_token_response = await auth_client.get("/api/v1/auth/me")
+    assert missing_token_response.status_code == 401
+    assert missing_token_response.json()["code"] == ErrorCode.AUTH_TOKEN_INVALID
+
+    # 第二次登录替换了 user_token.jti，第一次登录的旧 token 必须立即失效。
+    old_token_response = await auth_client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {access_tokens[0]}"},
+    )
+    assert old_token_response.status_code == 401
+    assert old_token_response.json()["code"] == ErrorCode.AUTH_SESSION_REVOKED
+
+    current_token = access_tokens[1]
+    me_response = await auth_client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {current_token}"},
+    )
+    assert me_response.status_code == 200
+    assert me_response.json()["data"]["id"] == user["id"]
 
     wrong_password_response = await auth_client.post(
         "/api/v1/auth/login",
@@ -96,3 +118,32 @@ async def test_register_and_login_flow(auth_client: AsyncClient) -> None:
     )
     assert wrong_password_response.status_code == 401
     assert wrong_password_response.json()["code"] == ErrorCode.AUTH_INVALID_CREDENTIALS
+
+    logout_response = await auth_client.post(
+        "/api/v1/auth/logout",
+        headers={"Authorization": f"Bearer {current_token}"},
+    )
+    assert logout_response.status_code == 200
+
+    after_logout_response = await auth_client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {current_token}"},
+    )
+    assert after_logout_response.status_code == 401
+    assert after_logout_response.json()["code"] == ErrorCode.AUTH_SESSION_REVOKED
+
+
+def test_openapi_exposes_bearer_auth() -> None:
+    """Swagger/OpenAPI 必须注册 BearerAuth，并且只给受保护接口加 security。"""
+    schema = create_app().openapi()
+    scheme = schema["components"]["securitySchemes"]["BearerAuth"]
+
+    assert scheme["type"] == "http"
+    assert scheme["scheme"] == "bearer"
+    assert scheme["bearerFormat"] == "JWT"
+
+    protected_operation = schema["paths"]["/api/v1/auth/me"]["get"]
+    public_operation = schema["paths"]["/api/v1/auth/login"]["post"]
+
+    assert protected_operation["security"] == [{"BearerAuth": []}]
+    assert "security" not in public_operation

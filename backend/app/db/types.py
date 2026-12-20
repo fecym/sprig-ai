@@ -16,7 +16,7 @@ from sqlalchemy.engine import Dialect
 from sqlalchemy.types import TypeDecorator
 
 
-class UTCDateTime(TypeDecorator):
+class UTCDateTime(TypeDecorator[datetime]):
     """统一读写 UTC 时间的 SQLAlchemy 类型。"""
 
     impl = DateTime(timezone=True)

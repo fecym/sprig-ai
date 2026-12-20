@@ -65,6 +65,8 @@ uv run uvicorn app.main:app --reload
 - OpenAPI：`http://127.0.0.1:8000/docs`
 - 示例接口：`http://127.0.0.1:8000/api/v1/demo/notes`
 
+在 Swagger 调试受保护接口时：先调用 `POST /api/v1/auth/login` 获取 `access_token`，点击页面右上角 `Authorize`，粘贴 token 后授权即可。Swagger 会自动添加 `Bearer ` 前缀，不需要手动输入 `Bearer`。
+
 常用检查：
 
 ```bash

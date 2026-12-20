@@ -20,6 +20,19 @@ def verify_password(password: str, hashed_password: str) -> bool:
     return password_hash.verify(password, hashed_password)
 
 
+def decode_access_token(token: str) -> dict[str, Any]:
+    """校验 JWT 签名和标准时间字段，并返回 payload。
+
+    业务层需要继续校验 sub、jti 与 user_token，不能只凭 JWT 验签就认为会话有效。
+    """
+    return jwt.decode(
+        token,
+        settings.jwt_secret_key,
+        algorithms=[ALGORITHM],
+        options={"require": ["sub", "jti", "iat", "exp"]},
+    )
+
+
 def create_access_token(user_id: uuid.UUID) -> tuple[str, dict[str, Any]]:
     now = utc_now()
     jti = str(uuid.uuid4())

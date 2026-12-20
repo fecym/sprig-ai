@@ -6,7 +6,7 @@ Service 直接操作 SQLAlchemy Model 和 AsyncSession，不额外引入 Reposit
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -95,6 +95,11 @@ class UserService:
         await self.db.commit()
         await self.db.refresh(new_token)
         return token, meta
+
+    async def logout(self, user_id: UUID) -> None:
+        """删除当前用户的唯一会话记录，使已签发 JWT 立即失效。"""
+        await self.db.execute(delete(UserToken).where(UserToken.user_id == user_id))
+        await self.db.commit()
 
     async def create_user(self, payload: UserCreateRequest) -> UserOut:
         """注册用户并返回可安全暴露给前端的用户信息。"""
