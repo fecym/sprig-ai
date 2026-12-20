@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     log_level: str | None = None
     database_url: str = "postgresql+asyncpg://sprig:sprig@localhost:5432/sprig_ai"
+    # JWT 签名密钥。本地可用默认值快速启动，生产环境必须通过环境变量覆盖。
+    jwt_secret_key: str = "local-development-only-change-before-production"
+    access_token_expire_days: int = 1
 
     model_config = SettingsConfigDict(
         env_file=BACKEND_ROOT / ".env",
