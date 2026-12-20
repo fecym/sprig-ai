@@ -1,13 +1,10 @@
-"""项目全局异常处理。
+"""API 层全局异常处理。
 
-业务代码只负责抛出 AppError 或让未预期异常继续向上抛：
-- AppError：转换为对应的 HTTP 状态码和业务 code；
-- RequestValidationError：统一转换为 422 + VALIDATION_ERROR；
-- StarletteHTTPException：统一转换 404/405 等框架异常；
-- Exception：记录完整日志，生产环境不暴露内部细节，本地开发把调试信息放入 data。
+职责只有两个：
+1. 把业务状态码映射成 HTTP 状态码；
+2. 把所有异常统一转换成 `{ code, message, data }` 响应。
 
-这样 Router 和 Service 中不需要重复写 try/except 来拼装错误响应；
-Service 中的 try/except 仅用于数据库事务 rollback。
+业务代码只抛 AppError，不感知 HTTP 状态码。
 """
 
 from __future__ import annotations
@@ -22,30 +19,87 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import get_settings
-from app.core.error_codes import ErrorCode
-from app.core.exceptions import AppError
-from app.schemas.common import failure_response
+from app.core.errors import AppError, ErrorCode
+from app.schemas.common import ApiResponse
 
 logger = logging.getLogger(__name__)
 
+# 业务码 -> HTTP 状态码。
+# Service 只抛业务码，HTTP 映射集中在这里维护，避免散落在 Router/Service 中。
+_BUSINESS_CODE_TO_HTTP_STATUS: dict[ErrorCode, int] = {
+    ErrorCode.VALIDATION_ERROR: 422,
+    ErrorCode.RESOURCE_NOT_FOUND: 404,
+    ErrorCode.RESOURCE_ALREADY_EXISTS: 409,
+    ErrorCode.RESOURCE_IN_USE: 409,
+    ErrorCode.RESOURCE_CONFLICT: 409,
+    ErrorCode.RESOURCE_DISABLED: 409,
+    ErrorCode.OPERATION_NOT_ALLOWED: 409,
+    ErrorCode.UNSUPPORTED_OPERATION: 400,
+    ErrorCode.DATA_VERSION_CONFLICT: 409,
+    ErrorCode.IDEMPOTENCY_CONFLICT: 409,
+    ErrorCode.QUOTA_EXCEEDED: 429,
+    ErrorCode.RATE_LIMITED: 429,
+    ErrorCode.OPERATION_FAILED: 400,
+    ErrorCode.AUTH_INVALID_CREDENTIALS: 401,
+    ErrorCode.AUTH_TOKEN_INVALID: 401,
+    ErrorCode.AUTH_TOKEN_EXPIRED: 401,
+    ErrorCode.AUTH_SESSION_REVOKED: 401,
+    ErrorCode.ACCOUNT_DISABLED: 403,
+    ErrorCode.ACCOUNT_LOCKED: 423,
+    ErrorCode.FORBIDDEN: 403,
+    ErrorCode.UNAUTHORIZED: 401,
+    ErrorCode.LLM_CONFIG_INVALID: 422,
+    ErrorCode.LLM_UPSTREAM_ERROR: 502,
+    ErrorCode.LLM_UPSTREAM_TIMEOUT: 504,
+    ErrorCode.LLM_UPSTREAM_RATE_LIMITED: 429,
+    ErrorCode.CONTEXT_TOO_LONG: 422,
+    ErrorCode.GENERATION_INTERRUPTED: 500,
+    ErrorCode.GENERATION_IN_PROGRESS: 409,
+    ErrorCode.UPSTREAM_SERVICE_ERROR: 502,
+    ErrorCode.UPSTREAM_SERVICE_TIMEOUT: 504,
+    ErrorCode.UPSTREAM_SERVICE_INVALID_RESPONSE: 502,
+    ErrorCode.INTERNAL_ERROR: 500,
+    ErrorCode.SERVICE_UNAVAILABLE: 503,
+    ErrorCode.NOT_IMPLEMENTED: 501,
+    ErrorCode.METHOD_NOT_ALLOWED: 405,
+}
 
-def _json_error(
+# FastAPI/Starlette 自己抛出的 HTTPException -> 响应体业务码。
+_HTTP_STATUS_TO_BUSINESS_ERROR: dict[int, tuple[ErrorCode, str]] = {
+    401: (ErrorCode.UNAUTHORIZED, "请先登录或重新登录"),
+    403: (ErrorCode.FORBIDDEN, "没有权限执行该操作"),
+    404: (ErrorCode.RESOURCE_NOT_FOUND, "请求的资源不存在"),
+    405: (ErrorCode.METHOD_NOT_ALLOWED, "请求方法不被允许"),
+    409: (ErrorCode.RESOURCE_CONFLICT, "请求资源发生冲突"),
+}
+
+
+def _http_status_for_business_code(code: int) -> int:
+    """根据业务码得到 HTTP 状态码；未登记的 AppError 业务码默认按 400 处理。"""
+    try:
+        error_code = ErrorCode(code)
+    except ValueError:
+        return 400
+    return _BUSINESS_CODE_TO_HTTP_STATUS.get(error_code, 400)
+
+
+def _error_response(
     *,
     status_code: int,
     code: int,
     message: str,
     data: Any | None = None,
 ) -> JSONResponse:
-    """构造统一异常响应；request_id 由 RequestContextMiddleware 写入响应头。"""
-    body = failure_response(code=code, message=message, data=data).model_dump(mode="json")
+    """用统一三字段结构构造异常响应；request_id 由中间件写入响应头。"""
+    body = ApiResponse[Any](code=code, message=message, data=data).model_dump(mode="json")
     return JSONResponse(status_code=status_code, content=body)
 
 
 async def handle_app_error(_request: Request, exc: Exception) -> JSONResponse:
-    """把 Service 主动抛出的 AppError 转成统一响应。"""
+    """处理 Service 主动抛出的业务异常。"""
     assert isinstance(exc, AppError)
-    return _json_error(
-        status_code=exc.status_code,
+    return _error_response(
+        status_code=_http_status_for_business_code(exc.code),
         code=exc.code,
         message=exc.message,
         data=exc.data,
@@ -53,18 +107,17 @@ async def handle_app_error(_request: Request, exc: Exception) -> JSONResponse:
 
 
 async def handle_validation_error(_request: Request, exc: Exception) -> JSONResponse:
-    """把 Pydantic/FastAPI 参数校验错误整理为可定位字段的 data 列表。"""
+    """处理 Pydantic/FastAPI 参数校验错误。"""
     assert isinstance(exc, RequestValidationError)
-    details = []
-    for error in exc.errors():
-        location = [str(part) for part in error.get("loc", ()) if part != "body"]
-        details.append(
-            {
-                "field": ".".join(location) or "request",
-                "message": error.get("msg", "Invalid value"),
-            }
-        )
-    return _json_error(
+    details = [
+        {
+            "field": ".".join([str(part) for part in error.get("loc", ()) if part != "body"])
+            or "request",
+            "message": error.get("msg", "Invalid value"),
+        }
+        for error in exc.errors()
+    ]
+    return _error_response(
         status_code=422,
         code=ErrorCode.VALIDATION_ERROR.value,
         message="请求参数校验失败",
@@ -73,22 +126,20 @@ async def handle_validation_error(_request: Request, exc: Exception) -> JSONResp
 
 
 async def handle_http_exception(_request: Request, exc: Exception) -> JSONResponse:
-    """统一 FastAPI/Starlette 抛出的 404、405 等 HTTP 异常。"""
+    """处理 FastAPI/Starlette 抛出的 404、405 等框架异常。"""
     assert isinstance(exc, StarletteHTTPException)
-    status_code_map = {
-        401: (ErrorCode.AUTH_TOKEN_INVALID.value, "登录状态无效，请重新登录"),
-        403: (ErrorCode.FORBIDDEN.value, "没有权限执行该操作"),
-        404: (ErrorCode.RESOURCE_NOT_FOUND.value, "请求的资源不存在"),
-        405: (ErrorCode.METHOD_NOT_ALLOWED.value, "请求方法不被允许"),
-        409: (ErrorCode.RESOURCE_CONFLICT.value, "请求资源发生冲突"),
-    }
-    if exc.status_code in status_code_map:
-        code, message = status_code_map[exc.status_code]
+    mapped = _HTTP_STATUS_TO_BUSINESS_ERROR.get(exc.status_code)
+    if mapped is not None:
+        error_code, message = mapped
     else:
-        code = ErrorCode.HTTP_ERROR.value
+        error_code = ErrorCode.HTTP_ERROR
         message = exc.detail if isinstance(exc.detail, str) else "请求处理失败"
 
-    return _json_error(status_code=exc.status_code, code=code, message=message)
+    return _error_response(
+        status_code=exc.status_code,
+        code=error_code.value,
+        message=message,
+    )
 
 
 async def handle_unexpected_error(_request: Request, exc: Exception) -> JSONResponse:
@@ -107,7 +158,7 @@ async def handle_unexpected_error(_request: Request, exc: Exception) -> JSONResp
             "traceback": "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)),
         }
 
-    return _json_error(
+    return _error_response(
         status_code=500,
         code=ErrorCode.INTERNAL_ERROR.value,
         message="服务器内部错误",
@@ -116,7 +167,7 @@ async def handle_unexpected_error(_request: Request, exc: Exception) -> JSONResp
 
 
 def register_exception_handlers(app: FastAPI) -> None:
-    """在应用工厂中注册全局异常处理器。"""
+    """注册全局异常处理器，路由和 Service 中不再重复 try/except 拼响应。"""
     app.add_exception_handler(AppError, handle_app_error)
     app.add_exception_handler(RequestValidationError, handle_validation_error)
     app.add_exception_handler(StarletteHTTPException, handle_http_exception)

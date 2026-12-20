@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from app.core.error_codes import ErrorCode
+from app.core.errors import ErrorCode
 from app.main import app
 
 client = TestClient(app)

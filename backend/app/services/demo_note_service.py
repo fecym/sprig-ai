@@ -13,8 +13,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.error_codes import ErrorCode
-from app.core.exceptions import AppError
+from app.core.errors import AppError, ErrorCode
 from app.models.demo_note import DemoNoteModel
 
 
@@ -38,8 +37,7 @@ class DemoNoteService:
         note = await self._session.get(DemoNoteModel, note_id)
         if note is None:
             raise AppError(
-                status_code=404,
-                code=ErrorCode.DEMO_NOTE_NOT_FOUND.value,
+                code=ErrorCode.RESOURCE_NOT_FOUND,
                 message="示例记录不存在",
             )
         return note
@@ -51,10 +49,27 @@ class DemoNoteService:
         content: str = "",
         is_published: bool = False,
     ) -> DemoNoteModel:
-        """创建记录并统一提交事务。"""
+        """创建记录并统一提交事务。
+
+        标题重复属于通用业务场景，因此复用 RESOURCE_ALREADY_EXISTS，
+        不需要为 demo_notes 再定义一个专属错误码。
+        """
+        normalized_title = self._normalize_title(title)
+        normalized_content = self._normalize_content(content)
+
+        # 演示用 Service 层查重；正式高并发写入还应配合数据库唯一索引兜底。
+        existing_id = await self._session.scalar(
+            select(DemoNoteModel.id).where(DemoNoteModel.title == normalized_title)
+        )
+        if existing_id is not None:
+            raise AppError(
+                code=ErrorCode.RESOURCE_ALREADY_EXISTS,
+                message="同名示例记录已存在",
+            )
+
         note = DemoNoteModel(
-            title=self._normalize_title(title),
-            content=self._normalize_content(content),
+            title=normalized_title,
+            content=normalized_content,
             is_published=is_published,
         )
         self._session.add(note)
@@ -78,7 +93,19 @@ class DemoNoteService:
         """只更新调用方传入的字段，未传字段保持原值。"""
         note = await self.get_note(note_id)
         if title is not None:
-            note.title = self._normalize_title(title)
+            normalized_title = self._normalize_title(title)
+            existing_id = await self._session.scalar(
+                select(DemoNoteModel.id).where(
+                    DemoNoteModel.title == normalized_title,
+                    DemoNoteModel.id != note.id,
+                )
+            )
+            if existing_id is not None:
+                raise AppError(
+                    code=ErrorCode.RESOURCE_ALREADY_EXISTS,
+                    message="同名示例记录已存在",
+                )
+            note.title = normalized_title
         if content is not None:
             note.content = self._normalize_content(content)
         if is_published is not None:
@@ -109,8 +136,7 @@ class DemoNoteService:
         normalized = title.strip()
         if not normalized or len(normalized) > 100:
             raise AppError(
-                status_code=422,
-                code=ErrorCode.DEMO_NOTE_INVALID.value,
+                code=ErrorCode.VALIDATION_ERROR,
                 message="标题长度需为 1～100 个字符",
             )
         return normalized
@@ -120,8 +146,7 @@ class DemoNoteService:
         """限制正文长度，防止超大内容直接进入数据库。"""
         if len(content) > 5000:
             raise AppError(
-                status_code=422,
-                code=ErrorCode.DEMO_NOTE_INVALID.value,
+                code=ErrorCode.VALIDATION_ERROR,
                 message="内容不能超过 5000 个字符",
             )
         return content

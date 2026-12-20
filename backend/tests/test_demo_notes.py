@@ -11,7 +11,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from app.core.error_codes import ErrorCode
+from app.core.errors import ErrorCode
 from app.db.base import Base
 from app.db.session import get_db_session
 from app.main import create_app
@@ -66,6 +66,16 @@ async def test_demo_note_crud_flow(demo_client: AsyncClient) -> None:
     assert create_body["data"]["title"] == "第一条示例"
     note_id = create_body["data"]["id"]
 
+    duplicate_response = await demo_client.post(
+        "/api/v1/demo/notes",
+        json={"title": "第一条示例", "content": "重复标题"},
+    )
+    assert duplicate_response.status_code == 409
+    duplicate_body = duplicate_response.json()
+    assert duplicate_body["code"] == ErrorCode.RESOURCE_ALREADY_EXISTS
+    assert duplicate_body["message"] == "同名示例记录已存在"
+    assert duplicate_body["data"] is None
+
     list_response = await demo_client.get("/api/v1/demo/notes")
     assert list_response.status_code == 200
     list_body = list_response.json()
@@ -97,7 +107,7 @@ async def test_demo_note_crud_flow(demo_client: AsyncClient) -> None:
     assert missing_response.status_code == 404
     missing_body = missing_response.json()
     assert set(missing_body) == {"code", "message", "data"}
-    assert missing_body["code"] == ErrorCode.DEMO_NOTE_NOT_FOUND
+    assert missing_body["code"] == ErrorCode.RESOURCE_NOT_FOUND
     assert missing_body["data"] is None
 
 

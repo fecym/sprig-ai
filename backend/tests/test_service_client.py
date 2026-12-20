@@ -9,8 +9,7 @@ import httpx
 import pytest
 
 from app.core.context import reset_request_id, set_request_id
-from app.core.error_codes import ErrorCode
-from app.core.exceptions import AppError
+from app.core.errors import AppError, ErrorCode
 from app.core.service_client import ServiceClient
 
 
@@ -64,7 +63,7 @@ async def test_service_client_maps_business_error_to_app_error() -> None:
             await client.post("/api/v1/chat", json={"message": "hello"})
 
     error = exc_info.value
-    assert error.status_code == 502
+    # ServiceClient 只抛出业务码，HTTP 502 由当前服务的全局异常处理器映射。
     assert error.code == ErrorCode.UPSTREAM_SERVICE_ERROR
 
 
@@ -83,13 +82,12 @@ async def test_service_client_maps_invalid_response_shape() -> None:
         with pytest.raises(AppError) as exc_info:
             await client.get("/api/v1/items")
 
-    assert exc_info.value.status_code == 502
     assert exc_info.value.code == ErrorCode.UPSTREAM_SERVICE_ERROR
 
 
 @pytest.mark.asyncio
-async def test_service_client_maps_timeout_to_504() -> None:
-    """下游读取超时应返回 504，而不是让原始 httpx 异常泄漏到 Router。"""
+async def test_service_client_maps_timeout_to_business_code() -> None:
+    """下游读取超时只抛业务码，HTTP 504 由全局异常处理器映射。"""
 
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("upstream timeout", request=request)
@@ -103,5 +101,4 @@ async def test_service_client_maps_timeout_to_504() -> None:
         with pytest.raises(AppError) as exc_info:
             await client.get("/api/v1/slow")
 
-    assert exc_info.value.status_code == 504
     assert exc_info.value.code == ErrorCode.UPSTREAM_SERVICE_TIMEOUT

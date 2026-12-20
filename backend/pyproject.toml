@@ -1,3 +1,4 @@
+# 构建系统：uv/pip 构建和安装本项目时使用 hatchling。
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -6,35 +7,46 @@ build-backend = "hatchling.build"
 name = "sprig-ai-backend"
 version = "0.1.0"
 description = "Sprig AI backend service"
+# 项目要求 Python 3.12+；系统自带 3.9 不能用于本项目。
 requires-python = ">=3.12"
+
+# 运行时依赖：`uv add <包名>` 会自动写入这里，并同步更新 uv.lock。
+# 生产部署执行 `uv sync --frozen --no-dev` 时只安装这一组依赖。
 dependencies = [
-    "alembic>=1.14,<2.0",
-    "asyncpg>=0.30,<1.0",
-    "fastapi>=0.115,<1.0",
-    "httpx>=0.28,<1.0",
-    "pydantic-settings>=2.7,<3.0",
-    "sqlalchemy[asyncio]>=2.0,<3.0",
-    "uvicorn>=0.34,<1.0",
+    "alembic>=1.14,<2.0",          # 数据库迁移
+    "asyncpg>=0.30,<1.0",          # PostgreSQL 异步驱动
+    "fastapi>=0.115,<1.0",         # Web API 框架
+    "httpx>=0.28,<1.0",            # 异步 HTTP 客户端（LLM/服务间调用）
+    "pwdlib>=0.4.2",
+    "pydantic-settings>=2.7,<3.0", # 环境变量配置
+    "pyjwt>=2.15.1",
+    "sqlalchemy[asyncio]>=2.0,<3.0", # ORM 和异步数据库访问
+    "uvicorn>=0.34,<1.0",          # ASGI 运行服务器
 ]
 
-[project.optional-dependencies]
+# 开发依赖分组（PEP 735）：由 uv 管理，`uv sync` 会默认安装 dev 组。
+# 新增开发工具使用 `uv add --dev <包名>`，不要手工修改锁文件。
+[dependency-groups]
 dev = [
-    "aiosqlite>=0.20,<1.0",
-    "mypy>=1.14,<2.0",
-    "pytest>=8.3,<10.0",
-    "pytest-asyncio>=0.25,<2.0",
-    "ruff>=0.9,<1.0",
+    "aiosqlite>=0.20,<1.0",        # 单元/集成测试使用 SQLite 内存库
+    "mypy>=1.14,<2.0",             # 静态类型检查
+    "pytest>=8.3,<10.0",           # 测试框架
+    "pytest-asyncio>=0.25,<2.0",   # 异步测试
+    "ruff>=0.9,<1.0",              # 代码检查和格式化
 ]
 
+# Hatch 打包配置：将 app 目录作为可安装包包含进 wheel。
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
 
+# pytest 配置：自动发现 tests 目录，并允许直接 import app 包。
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
+# Ruff 代码检查配置。
 [tool.ruff]
 target-version = "py312"
 line-length = 100
@@ -43,9 +55,11 @@ src = ["app", "tests"]
 [tool.ruff.lint]
 select = ["B", "E", "F", "I", "UP"]
 
+# 将 app 识别为第一方包，避免导入排序时误判。
 [tool.ruff.lint.isort]
 known-first-party = ["app"]
 
+# mypy 静态类型检查配置。
 [tool.mypy]
 python_version = "3.12"
 strict = true

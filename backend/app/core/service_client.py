@@ -8,7 +8,7 @@
 - 透传当前请求的 X-Request-ID，便于跨服务追踪；
 - 携带调用方标识和服务间 Token；
 - 解析统一响应 `{ code, message, data }`；
-- 将网络、超时、非零业务码统一转换为 AppError，由全局异常处理器返回标准错误。
+- 将网络、超时、非零业务码统一转换为 AppError，由全局异常处理器映射 HTTP 状态。
 """
 
 from __future__ import annotations
@@ -19,8 +19,7 @@ from typing import Any, cast
 import httpx
 
 from app.core.context import get_request_id
-from app.core.error_codes import ErrorCode
-from app.core.exceptions import AppError
+from app.core.errors import AppError, ErrorCode
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +57,7 @@ class ServiceClient:
         """发送下游请求并返回响应中的 data。
 
         下游返回 HTTP 非 2xx、超时、网络错误或 code != 0 时，
-        都转换成 AppError 抛给当前请求的全局异常处理器。
+        都转换成只包含业务码的 AppError，HTTP 状态由当前服务全局处理器映射。
         """
         headers = {
             "Accept": "application/json",
@@ -88,8 +87,7 @@ class ServiceClient:
                 path,
             )
             raise AppError(
-                status_code=504,
-                code=ErrorCode.UPSTREAM_SERVICE_TIMEOUT.value,
+                code=ErrorCode.UPSTREAM_SERVICE_TIMEOUT,
                 message="下游服务响应超时，请稍后重试",
             ) from exc
         except httpx.RequestError as exc:
@@ -101,8 +99,7 @@ class ServiceClient:
                 type(exc).__name__,
             )
             raise AppError(
-                status_code=502,
-                code=ErrorCode.UPSTREAM_SERVICE_ERROR.value,
+                code=ErrorCode.UPSTREAM_SERVICE_ERROR,
                 message="下游服务暂时不可用",
             ) from exc
         except httpx.HTTPStatusError as exc:
@@ -114,8 +111,7 @@ class ServiceClient:
                 exc.response.status_code,
             )
             raise AppError(
-                status_code=502,
-                code=ErrorCode.UPSTREAM_SERVICE_ERROR.value,
+                code=ErrorCode.UPSTREAM_SERVICE_ERROR,
                 message="下游服务返回异常",
             ) from exc
 
@@ -124,8 +120,7 @@ class ServiceClient:
         except ValueError as exc:
             logger.warning("服务响应不是合法 JSON service=%s path=%s", self._service_name, path)
             raise AppError(
-                status_code=502,
-                code=ErrorCode.UPSTREAM_SERVICE_ERROR.value,
+                code=ErrorCode.UPSTREAM_SERVICE_ERROR,
                 message="下游服务响应格式错误",
             ) from exc
 
@@ -139,8 +134,7 @@ class ServiceClient:
         ):
             logger.warning("服务响应不符合统一结构 service=%s path=%s", self._service_name, path)
             raise AppError(
-                status_code=502,
-                code=ErrorCode.UPSTREAM_SERVICE_ERROR.value,
+                code=ErrorCode.UPSTREAM_SERVICE_ERROR,
                 message="下游服务响应格式错误",
             )
 
@@ -153,8 +147,7 @@ class ServiceClient:
                 payload["code"],
             )
             raise AppError(
-                status_code=502,
-                code=ErrorCode.UPSTREAM_SERVICE_ERROR.value,
+                code=ErrorCode.UPSTREAM_SERVICE_ERROR,
                 message="下游服务返回异常",
             )
 
