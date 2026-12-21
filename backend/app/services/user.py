@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import security
 from app.core.errors import AppError, ErrorCode
 from app.models.user import User, UserToken
-from app.schemas.user import UserCreateRequest, UserLoginOut, UserLoginRequest, UserOut
+from app.schemas.user import UserCreateRequest, UserLoginOut, UserLoginRequest, UserOut, UserUpdateRequest
 
 
 class UserService:
@@ -149,6 +149,30 @@ class UserService:
 
         token, _meta = await self.create_token(user)
         return UserLoginOut(
-            access_token=token,
+            accessToken=token,  # 这里跟别名走
             user=UserOut.model_validate(user),
         )
+
+    async def update(self, payload: UserUpdateRequest, user_id: UUID) -> UserOut:
+        data = payload.model_dump(exclude_unset=True)
+        if not data:
+            raise AppError(code=ErrorCode.RESOURCE_CONFLICT, message="没有需要更新的字段")
+
+        user = await self.db.get(User, user_id)
+        if user is None:
+            raise AppError(code=ErrorCode.RESOURCE_NOT_FOUND, message="用户不存在")
+
+        for key, value in data.items():
+            setattr(user, key, value)
+
+        try:
+            await self.db.commit()
+            await self.db.refresh(user)
+        except IntegrityError as e:
+            await self.db.rollback()
+            raise AppError(code=ErrorCode.OPERATION_FAILED, message="修改用户信息失败") from e
+        except Exception:
+            await self.db.rollback()
+            raise
+
+        return UserOut.model_validate(user)

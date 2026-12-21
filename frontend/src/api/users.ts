@@ -8,7 +8,7 @@ export interface UpdateProfilePayload {
 
 export const usersApi = {
   updateMe(payload: UpdateProfilePayload): Promise<User> {
-    return requestData<User>('users/me', {
+    return requestData<User>('user', {
       method: 'PATCH',
       json: payload,
     })

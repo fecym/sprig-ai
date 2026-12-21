@@ -4,10 +4,10 @@ export interface User {
   id: string
   username: string | null
   phone: string | null
-  display_name: string
-  avatar_url: string | null
+  displayName: string
+  avatarUrl: string | null
   status: UserStatus
-  created_at: string
+  createdAt: string
 }
 
 /**
@@ -15,7 +15,7 @@ export interface User {
  * 项目没有 refresh token，只返回唯一的 access token 和用户摘要。
  */
 export interface AuthSession {
-  access_token: string
+  accessToken: string
   user: User
 }
 

@@ -14,7 +14,7 @@ const router = useRouter()
 const sessionStore = useSessionStore()
 
 const displayName = computed(
-  () => sessionStore.currentUser?.display_name || sessionStore.currentUser?.username || '用户',
+  () => sessionStore.currentUser?.displayName || sessionStore.currentUser?.username || '用户',
 )
 
 const isChatActive = computed(() => route.name === 'chat')

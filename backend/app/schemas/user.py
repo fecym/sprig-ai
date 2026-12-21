@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -24,9 +25,10 @@ class UserOut(BaseModel):
     id: UUID
     username: str
     phone: str
-    display_name: str
-    avatar_url: str | None
+    display_name: str = Field(..., alias='displayName')
+    avatar_url: str | None = Field(None, alias='avatarUrl')
     status: str
+    created_at: datetime = Field(..., alias='createdAt')
 
     model_config = ConfigDict(
         from_attributes=True,  # 允许从 orm 对象属性中行取值
@@ -35,5 +37,17 @@ class UserOut(BaseModel):
 
 
 class UserLoginOut(BaseModel):
-    access_token: str
+    access_token: str = Field(..., alias='accessToken')
     user: UserOut
+
+
+class UserUpdateRequest(BaseModel):
+    display_name: str | None = Field(..., alias='displayName')
+    avatar_url: str | None = Field(None, alias='avatarUrl')
+    status: str | None = Field(default='active', alias='status')
+    phone: str | None = Field(None, alias='phone')
+
+    model_config = ConfigDict(
+        from_attributes=True,  # 允许从 orm 对象属性中行取值
+        populate_by_name=True,  # alias / 字段名兼容
+    )

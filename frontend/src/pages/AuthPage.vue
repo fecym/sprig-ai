@@ -126,7 +126,7 @@ async function handleLogin(): Promise<void> {
   if (!session) {
     return
   }
-  sessionStore.setSession(session.access_token, session.user)
+  sessionStore.setSession(session.accessToken, session.user)
   await router.replace(getRedirectPath())
 }
 
@@ -151,7 +151,7 @@ async function handleRegister(): Promise<void> {
   if (!session) {
     return
   }
-  sessionStore.setSession(session.access_token, session.user)
+  sessionStore.setSession(session.accessToken, session.user)
   await router.replace('/chat')
 }
 </script>

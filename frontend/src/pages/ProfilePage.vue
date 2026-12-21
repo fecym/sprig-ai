@@ -49,11 +49,11 @@ const rules: FormRules = {
 
 const user = computed(() => sessionStore.currentUser)
 const displayName = computed(
-  () => user.value?.display_name || user.value?.username || user.value?.phone || '用户',
+  () => user.value?.displayName || user.value?.username || user.value?.phone || '用户',
 )
 
 watch(
-  () => user.value?.display_name,
+  () => user.value?.displayName,
   (value) => {
     profileForm.displayName = value ?? ''
   },
@@ -69,7 +69,7 @@ async function handleSaveProfile(): Promise<void> {
   const updated = await updateDisplayName(profileForm.displayName)
   if (updated) {
     sessionStore.setUser(updated)
-    profileForm.displayName = updated.display_name
+    profileForm.displayName = updated.displayName
   }
 }
 
@@ -140,7 +140,7 @@ function confirmLogout(): void {
             </div>
             <div>
               <dt><CalendarDays :size="14" /> 注册时间</dt>
-              <dd>{{ formatDateTime(user?.created_at) || '未知' }}</dd>
+              <dd>{{ formatDateTime(user?.createdAt) || '未知' }}</dd>
             </div>
             <div>
               <dt><UserRound :size="14" /> 用户 ID</dt>
