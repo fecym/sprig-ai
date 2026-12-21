@@ -15,11 +15,11 @@ function toInput(config: LLMConfig, overrides: Partial<LLMConfigInput> = {}): LL
   return {
     name: config.name,
     protocol: config.protocol,
-    base_url: config.base_url,
+    baseUrl: config.baseUrl,
     model: config.model,
-    default_params: { ...config.default_params },
-    max_context_tokens: config.max_context_tokens,
-    is_default: config.is_default,
+    defaultParams: { ...config.defaultParams },
+    maxContextTokens: config.maxContextTokens,
+    isDefault: config.isDefault,
     enabled: config.enabled,
     ...overrides,
   }
@@ -62,12 +62,12 @@ export function useLLMConfigs() {
     }
   }
 
-  /** 测试连接无论成功失败都重新加载配置，使 last_test_status 和最近测试时间保持同步。 */
+  /** 测试连接无论成功失败都重新加载配置，使 lastTestStatus 和最近测试时间保持同步。 */
   async function testConfig(configId: string): Promise<void> {
     testingId.value = configId
     try {
       const result = await llmConfigsApi.test(configId)
-      toast.success(`${result.message}（${result.latency_ms}ms）`)
+      toast.success(`${result.message}（${result.latencyMs}ms）`)
     } catch (error) {
       toast.error(getErrorMessage(error, '连接测试失败'))
     } finally {
@@ -84,7 +84,7 @@ export function useLLMConfigs() {
       return
     }
     try {
-      await llmConfigsApi.update(configId, toInput(config, { is_default: true }))
+      await llmConfigsApi.update(configId, toInput(config, { isDefault: true }))
       toast.success('已设为默认模型配置')
       await loadConfigs()
     } catch (error) {
@@ -104,7 +104,7 @@ export function useLLMConfigs() {
         configId,
         toInput(config, {
           enabled: nextEnabled,
-          is_default: nextEnabled ? config.is_default : false,
+          isDefault: nextEnabled ? config.isDefault : false,
         }),
       )
       toast.success(nextEnabled ? '配置已启用' : '配置已停用')

@@ -75,6 +75,6 @@ def test_local_unhandled_exception_exposes_debug_details_in_data() -> None:
     assert body["code"] == ErrorCode.INTERNAL_ERROR
     assert body["message"] == "服务器内部错误"
     # 本地开发把完整调试信息放在 data 中，生产环境该字段为 null。
-    assert body["data"]["exception_type"] == "RuntimeError"
-    assert body["data"]["exception_message"] == "local debugging failure"
+    assert body["data"]["exceptionType"] == "RuntimeError"
+    assert body["data"]["exceptionMessage"] == "local debugging failure"
     assert "Traceback" in body["data"]["traceback"]

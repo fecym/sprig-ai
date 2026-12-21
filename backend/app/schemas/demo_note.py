@@ -10,10 +10,12 @@ from datetime import datetime
 from typing import Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
+
+from app.schemas.common import CamelModel
 
 
-class DemoNoteCreate(BaseModel):
+class DemoNoteCreate(CamelModel):
     """创建示例记录的请求体。"""
 
     title: str = Field(min_length=1, max_length=100, description="示例标题")
@@ -21,7 +23,7 @@ class DemoNoteCreate(BaseModel):
     is_published: bool = Field(default=False, description="是否发布")
 
 
-class DemoNoteUpdate(BaseModel):
+class DemoNoteUpdate(CamelModel):
     """部分更新请求体；未传字段由 Service 保留原值。"""
 
     title: str | None = Field(default=None, min_length=1, max_length=100)
@@ -36,10 +38,8 @@ class DemoNoteUpdate(BaseModel):
         return self
 
 
-class DemoNoteRead(BaseModel):
+class DemoNoteRead(CamelModel):
     """返回给前端的示例记录结构。"""
-
-    model_config = ConfigDict(from_attributes=True)
 
     id: UUID
     title: str
@@ -49,7 +49,7 @@ class DemoNoteRead(BaseModel):
     updated_at: datetime
 
 
-class DemoNoteListData(BaseModel):
+class DemoNoteListData(CamelModel):
     """列表响应中的 data 部分，与前端接口契约保持一致。"""
 
     items: list[DemoNoteRead]

@@ -35,22 +35,22 @@ const formRef = ref<FormInst | null>(null)
 const validationError = ref('')
 
 const draft = reactive<AISettingsInput>({
-  ai_name: '小语',
-  user_alias: '你',
-  persona_key: 'warm_companion',
-  extra_instructions: '',
+  aiName: '小语',
+  userAlias: '你',
+  personaKey: 'warm_companion',
+  extraInstructions: '',
 })
 
 const rules: FormRules = {
-  ai_name: [
+  aiName: [
     { required: true, message: '请输入 AI 的自称', trigger: ['input', 'blur'] },
     { max: 30, message: '最多 30 个字符', trigger: ['input', 'blur'] },
   ],
-  user_alias: [
+  userAlias: [
     { required: true, message: '请输入 AI 对用户的称呼', trigger: ['input', 'blur'] },
     { max: 30, message: '最多 30 个字符', trigger: ['input', 'blur'] },
   ],
-  extra_instructions: [{ max: 1000, message: '最多 1000 个字符', trigger: ['input', 'blur'] }],
+  extraInstructions: [{ max: 1000, message: '最多 1000 个字符', trigger: ['input', 'blur'] }],
 }
 
 const visible = computed({
@@ -61,12 +61,12 @@ const visible = computed({
 function syncDraft(): void {
   const settings = props.settings
   const defaultTemplate =
-    props.templates.find((template) => template.is_default) ?? props.templates[0]
+    props.templates.find((template) => template.isDefault) ?? props.templates[0]
 
-  draft.ai_name = settings?.ai_name ?? '小语'
-  draft.user_alias = settings?.user_alias ?? '你'
-  draft.persona_key = settings?.persona_key ?? defaultTemplate?.key ?? 'warm_companion'
-  draft.extra_instructions = settings?.extra_instructions ?? ''
+  draft.aiName = settings?.aiName ?? '小语'
+  draft.userAlias = settings?.userAlias ?? '你'
+  draft.personaKey = settings?.personaKey ?? defaultTemplate?.key ?? 'warm_companion'
+  draft.extraInstructions = settings?.extraInstructions ?? ''
   validationError.value = ''
 }
 
@@ -89,7 +89,7 @@ watch(
 )
 
 function selectTemplate(template: PersonaTemplate): void {
-  draft.persona_key = template.key
+  draft.personaKey = template.key
   validationError.value = ''
   void formRef.value?.restoreValidation()
 }
@@ -100,16 +100,16 @@ async function handleSave(): Promise<void> {
   } catch {
     return
   }
-  if (!draft.persona_key) {
+  if (!draft.personaKey) {
     validationError.value = '请选择一个性格模板'
     return
   }
   validationError.value = ''
   emit('save', {
-    ai_name: draft.ai_name.trim(),
-    user_alias: draft.user_alias.trim(),
-    persona_key: draft.persona_key,
-    extra_instructions: draft.extra_instructions.trim(),
+    aiName: draft.aiName.trim(),
+    userAlias: draft.userAlias.trim(),
+    personaKey: draft.personaKey,
+    extraInstructions: draft.extraInstructions.trim(),
   })
 }
 
@@ -143,18 +143,18 @@ function confirmReset(): void {
           @submit.prevent="handleSave"
         >
           <div class="ai-settings__row">
-            <NFormItem label="AI 自称" path="ai_name">
+            <NFormItem label="AI 自称" path="aiName">
               <NInput
-                v-model:value="draft.ai_name"
+                v-model:value="draft.aiName"
                 maxlength="30"
                 show-count
                 placeholder="例如：小语"
               />
             </NFormItem>
 
-            <NFormItem label="如何称呼你" path="user_alias">
+            <NFormItem label="如何称呼你" path="userAlias">
               <NInput
-                v-model:value="draft.user_alias"
+                v-model:value="draft.userAlias"
                 maxlength="30"
                 show-count
                 placeholder="例如：林晓、你、朋友"
@@ -170,14 +170,14 @@ function confirmReset(): void {
                 type="button"
                 role="radio"
                 class="persona-card"
-                :class="{ 'persona-card--active': draft.persona_key === template.key }"
-                :aria-checked="draft.persona_key === template.key"
+                :class="{ 'persona-card--active': draft.personaKey === template.key }"
+                :aria-checked="draft.personaKey === template.key"
                 @click="selectTemplate(template)"
               >
                 <span class="persona-card__header">
                   <span class="persona-card__name">{{ template.name }}</span>
                   <span
-                    v-if="draft.persona_key === template.key"
+                    v-if="draft.personaKey === template.key"
                     class="persona-card__check"
                     aria-hidden="true"
                   >
@@ -199,9 +199,9 @@ function confirmReset(): void {
             </div>
           </NFormItem>
 
-          <NFormItem label="补充指令（可选）" path="extra_instructions">
+          <NFormItem label="补充指令（可选）" path="extraInstructions">
             <NInput
-              v-model:value="draft.extra_instructions"
+              v-model:value="draft.extraInstructions"
               type="textarea"
               :autosize="{ minRows: 3, maxRows: 7 }"
               maxlength="1000"

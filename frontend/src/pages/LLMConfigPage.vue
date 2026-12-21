@@ -67,7 +67,7 @@ function getMenuOptions(config: LLMConfig): DropdownOption[] {
     {
       label: '设为默认配置',
       key: 'default',
-      disabled: !config.enabled || config.is_default,
+      disabled: !config.enabled || config.isDefault,
     },
     {
       label: config.enabled ? '停用配置' : '启用配置',
@@ -132,7 +132,7 @@ function confirmDelete(config: LLMConfig): void {
           !isLoading &&
           !loadError &&
           configs.length > 0 &&
-          !configs.some((item) => item.is_default && item.enabled)
+          !configs.some((item) => item.isDefault && item.enabled)
         "
         type="warning"
         :show-icon="false"
@@ -177,7 +177,7 @@ function confirmDelete(config: LLMConfig): void {
               <div class="config-card__title-wrap">
                 <h2 class="config-card__title">{{ config.name }}</h2>
                 <div class="config-card__tags">
-                  <NTag v-if="config.is_default" size="tiny" type="success" :bordered="false">
+                  <NTag v-if="config.isDefault" size="tiny" type="success" :bordered="false">
                     默认
                   </NTag>
                   <NTag size="tiny" :type="config.enabled ? 'info' : 'default'" :bordered="false">
@@ -213,27 +213,27 @@ function confirmDelete(config: LLMConfig): void {
 
           <div class="config-card__url">
             <Server :size="14" />
-            <span :title="config.base_url">{{ config.base_url }}</span>
+            <span :title="config.baseUrl">{{ config.baseUrl }}</span>
           </div>
 
           <dl class="config-card__meta">
             <div>
               <dt><KeyRound :size="13" /> API Key</dt>
               <dd>
-                {{ config.has_api_key ? `•••• ${config.api_key_last4}` : '未设置' }}
+                {{ config.hasApiKey ? `•••• ${config.apiKeyLast4}` : '未设置' }}
               </dd>
             </div>
             <div>
               <dt><SlidersHorizontal :size="13" /> Temperature</dt>
-              <dd>{{ config.default_params.temperature }}</dd>
+              <dd>{{ config.defaultParams.temperature }}</dd>
             </div>
             <div>
               <dt>最大输出</dt>
-              <dd>{{ formatCompactNumber(config.default_params.max_tokens) }}</dd>
+              <dd>{{ formatCompactNumber(config.defaultParams.maxTokens) }}</dd>
             </div>
             <div>
               <dt>上下文</dt>
-              <dd>{{ formatCompactNumber(config.max_context_tokens) }}</dd>
+              <dd>{{ formatCompactNumber(config.maxContextTokens) }}</dd>
             </div>
           </dl>
 
@@ -241,23 +241,23 @@ function confirmDelete(config: LLMConfig): void {
             <span
               class="config-card__test-result"
               :class="{
-                'config-card__test-result--success': config.last_test_status === 'success',
-                'config-card__test-result--failed': config.last_test_status === 'failed',
+                'config-card__test-result--success': config.lastTestStatus === 'success',
+                'config-card__test-result--failed': config.lastTestStatus === 'failed',
               }"
-              :title="config.last_test_message ?? undefined"
+              :title="config.lastTestMessage ?? undefined"
             >
-              <CircleCheck v-if="config.last_test_status === 'success'" :size="14" />
-              <CircleX v-else-if="config.last_test_status === 'failed'" :size="14" />
+              <CircleCheck v-if="config.lastTestStatus === 'success'" :size="14" />
+              <CircleX v-else-if="config.lastTestStatus === 'failed'" :size="14" />
               <Clock3 v-else :size="14" />
               {{
-                config.last_test_status === 'success'
+                config.lastTestStatus === 'success'
                   ? '连接正常'
-                  : config.last_test_status === 'failed'
+                  : config.lastTestStatus === 'failed'
                     ? '连接失败'
                     : '尚未测试'
               }}
-              <template v-if="config.last_test_at">
-                · {{ formatDateTime(config.last_test_at) }}
+              <template v-if="config.lastTestAt">
+                · {{ formatDateTime(config.lastTestAt) }}
               </template>
             </span>
           </div>
@@ -284,7 +284,7 @@ function confirmDelete(config: LLMConfig): void {
             </div>
 
             <NButton
-              v-if="config.enabled && !config.is_default"
+              v-if="config.enabled && !config.isDefault"
               text
               size="small"
               type="primary"

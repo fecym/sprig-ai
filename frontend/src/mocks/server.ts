@@ -115,9 +115,9 @@ function toPublicUser(user: MockUserRecord): User {
     username: user.username,
     phone: user.phone,
     displayName: user.displayName,
-    avatarl: user.avatar_url,
+    avatarUrl: user.avatarUrl,
     status: user.status,
-    created_at: user.created_at,
+    createdAt: user.createdAt,
   }
 }
 
@@ -126,19 +126,19 @@ function toPublicLLMConfig(config: MockLLMConfigRecord): LLMConfig {
     id: config.id,
     name: config.name,
     protocol: config.protocol,
-    base_url: config.base_url,
+    baseUrl: config.baseUrl,
     model: config.model,
-    has_api_key: config.has_api_key,
-    api_key_last4: config.api_key_last4,
-    default_params: config.default_params,
-    max_context_tokens: config.max_context_tokens,
-    is_default: config.is_default,
+    hasApiKey: config.hasApiKey,
+    apiKeyLast4: config.apiKeyLast4,
+    defaultParams: config.defaultParams,
+    maxContextTokens: config.maxContextTokens,
+    isDefault: config.isDefault,
     enabled: config.enabled,
-    last_test_at: config.last_test_at,
-    last_test_status: config.last_test_status,
-    last_test_message: config.last_test_message,
-    created_at: config.created_at,
-    updated_at: config.updated_at,
+    lastTestAt: config.lastTestAt,
+    lastTestStatus: config.lastTestStatus,
+    lastTestMessage: config.lastTestMessage,
+    createdAt: config.createdAt,
+    updatedAt: config.updatedAt,
   }
 }
 
@@ -146,9 +146,9 @@ function serializeConversation(
   conversation: MockConversationRecord,
   database: MockDatabase,
 ): Conversation {
-  const config = database.llm_configs.find((item) => item.id === conversation.llm_config_id)
+  const config = database.llmConfigs.find((item) => item.id === conversation.llmConfigId)
   const latestMessage = [...database.messages]
-    .filter((message) => message.conversation_id === conversation.id)
+    .filter((message) => message.conversationId === conversation.id)
     .sort((left, right) => right.seq - left.seq)[0]
 
   let preview: string | null = null
@@ -164,12 +164,12 @@ function serializeConversation(
   return {
     id: conversation.id,
     title: conversation.title,
-    llm_config_id: conversation.llm_config_id,
-    llm_config_name: config?.name ?? null,
-    last_message_preview: preview,
-    last_message_at: conversation.last_message_at,
-    created_at: conversation.created_at,
-    updated_at: conversation.updated_at,
+    llmConfigId: conversation.llmConfigId,
+    llmConfigName: config?.name ?? null,
+    lastMessagePreview: preview,
+    lastMessageAt: conversation.lastMessageAt,
+    createdAt: conversation.createdAt,
+    updatedAt: conversation.updatedAt,
   }
 }
 
@@ -242,7 +242,7 @@ function requireAuth(database: MockDatabase, init?: RequestInit): MockUserRecord
     throw new MockHttpError(401, ErrorCode.AUTH_TOKEN_INVALID, '登录状态无效，请重新登录')
   }
 
-  // Mock token 格式：mock-access.<user_id>.<jti>。
+  // Mock token 格式：mock-access.<userId>.<jti>。
   const raw = accessToken.slice(ACCESS_TOKEN_PREFIX.length)
   const separatorIndex = raw.indexOf('.')
   const userId = separatorIndex >= 0 ? raw.slice(0, separatorIndex) : ''
@@ -258,11 +258,11 @@ function requireAuth(database: MockDatabase, init?: RequestInit): MockUserRecord
 
   // 单会话：每个用户只保留一条 user_token；新登录会替换 jti。
   // 旧 token 的 jti 与当前 user_token 不一致时，直接视为会话已被替换。
-  const token = database.user_tokens.find((item) => item.user_id === userId)
+  const token = database.userTokens.find((item) => item.userId === userId)
   if (!token || token.jti !== jti) {
     throw new MockHttpError(401, ErrorCode.AUTH_SESSION_REVOKED, '登录状态已失效，请重新登录')
   }
-  if (new Date(token.expires_at).getTime() <= Date.now()) {
+  if (new Date(token.expiresAt).getTime() <= Date.now()) {
     throw new MockHttpError(401, ErrorCode.AUTH_TOKEN_EXPIRED, '登录状态已过期，请重新登录')
   }
   if (user.status !== 'active') {
@@ -275,7 +275,7 @@ function requireAuth(database: MockDatabase, init?: RequestInit): MockUserRecord
  * 创建单会话 token 记录。
  *
  * 单账号只保留一条 user_token：
- * - 重新登录会覆盖旧记录的 jti 和 expires_at；
+ * - 重新登录会覆盖旧记录的 jti 和 expiresAt；
  * - 旧 JWT 的 jti 与数据库不一致，立即失效；
  * - 没有 refresh token，过期后直接重新登录。
  */
@@ -283,17 +283,17 @@ function issueSession(database: MockDatabase, user: MockUserRecord): AuthSession
   const now = Date.now()
   const expiresAt = new Date(now + 24 * 60 * 60 * 1000).toISOString()
   const token: MockUserTokenRecord = {
-    user_id: user.id,
+    userId: user.id,
     jti: nextId('jti'),
-    expires_at: expiresAt,
+    expiresAt: expiresAt,
   }
 
-  database.user_tokens = database.user_tokens.filter((item) => item.user_id !== user.id)
-  database.user_tokens.push(token)
+  database.userTokens = database.userTokens.filter((item) => item.userId !== user.id)
+  database.userTokens.push(token)
   saveMockDatabase(database)
 
   return {
-    access_token: `${ACCESS_TOKEN_PREFIX}${user.id}.${token.jti}`,
+    accessToken: `${ACCESS_TOKEN_PREFIX}${user.id}.${token.jti}`,
     user: toPublicUser(user),
   }
 }
@@ -304,7 +304,7 @@ function getConversationForUser(
   conversationId: string,
 ): MockConversationRecord {
   const conversation = database.conversations.find(
-    (item) => item.id === conversationId && item.user_id === user.id,
+    (item) => item.id === conversationId && item.userId === user.id,
   )
   if (!conversation) {
     throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, '会话不存在')
@@ -313,7 +313,7 @@ function getConversationForUser(
 }
 
 function getAISettingsForConversation(database: MockDatabase, conversationId: string): AISettings {
-  const settings = database.ai_settings.find((item) => item.conversation_id === conversationId)
+  const settings = database.aiSettings.find((item) => item.conversationId === conversationId)
   if (!settings) {
     throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, 'AI 设置不存在')
   }
@@ -333,7 +333,7 @@ function validateLLMConfigInput(body: LLMConfigInput): void {
   if (!protocols.includes(body.protocol)) {
     throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '响应协议不受支持')
   }
-  if (!body.base_url?.trim() || !/^https?:\/\//i.test(body.base_url.trim())) {
+  if (!body.baseUrl?.trim() || !/^https?:\/\//i.test(body.baseUrl.trim())) {
     throw new MockHttpError(
       422,
       ErrorCode.VALIDATION_ERROR,
@@ -343,7 +343,7 @@ function validateLLMConfigInput(body: LLMConfigInput): void {
   if (!body.model?.trim()) {
     throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '模型名称不能为空')
   }
-  if (!body.default_params) {
+  if (!body.defaultParams) {
     throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '缺少默认模型参数')
   }
 }
@@ -354,54 +354,54 @@ function normalizeLLMConfigRecord(
   userId: string,
 ): MockLLMConfigRecord {
   const now = nowIso()
-  let hasApiKey = existing?.has_api_key ?? false
-  let apiKeyLast4 = existing?.api_key_last4 ?? null
+  let hasApiKey = existing?.hasApiKey ?? false
+  let apiKeyLast4 = existing?.apiKeyLast4 ?? null
 
-  if (body.api_key === null) {
+  if (body.apiKey === null) {
     hasApiKey = false
     apiKeyLast4 = null
-  } else if (typeof body.api_key === 'string' && body.api_key.trim()) {
-    const normalizedKey = body.api_key.trim()
+  } else if (typeof body.apiKey === 'string' && body.apiKey.trim()) {
+    const normalizedKey = body.apiKey.trim()
     hasApiKey = true
     apiKeyLast4 = normalizedKey.slice(-4)
   }
 
   return {
     id: existing?.id ?? nextId('llm'),
-    user_id: userId,
+    userId: userId,
     name: body.name.trim(),
     protocol: body.protocol,
-    base_url: body.base_url.trim().replace(/\/+$/, ''),
+    baseUrl: body.baseUrl.trim().replace(/\/+$/, ''),
     model: body.model.trim(),
-    has_api_key: hasApiKey,
-    api_key_last4: apiKeyLast4,
-    default_params: {
-      temperature: body.default_params.temperature,
-      max_tokens: body.default_params.max_tokens,
-      timeout_seconds: body.default_params.timeout_seconds,
+    hasApiKey: hasApiKey,
+    apiKeyLast4: apiKeyLast4,
+    defaultParams: {
+      temperature: body.defaultParams.temperature,
+      maxTokens: body.defaultParams.maxTokens,
+      timeoutSeconds: body.defaultParams.timeoutSeconds,
     },
-    max_context_tokens: body.max_context_tokens,
-    is_default: body.is_default && body.enabled,
+    maxContextTokens: body.maxContextTokens,
+    isDefault: body.isDefault && body.enabled,
     enabled: body.enabled,
-    last_test_at: existing?.last_test_at ?? null,
-    last_test_status: existing?.last_test_status ?? null,
-    last_test_message: existing?.last_test_message ?? null,
-    created_at: existing?.created_at ?? now,
-    updated_at: now,
+    lastTestAt: existing?.lastTestAt ?? null,
+    lastTestStatus: existing?.lastTestStatus ?? null,
+    lastTestMessage: existing?.lastTestMessage ?? null,
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
   }
 }
 
 function validateAISettingsInput(body: AISettingsInput, database: MockDatabase): void {
-  if (!body.ai_name?.trim() || body.ai_name.trim().length > 30) {
+  if (!body.aiName?.trim() || body.aiName.trim().length > 30) {
     throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, 'AI 自称需为 1～30 个字符')
   }
-  if (!body.user_alias?.trim() || body.user_alias.trim().length > 30) {
+  if (!body.userAlias?.trim() || body.userAlias.trim().length > 30) {
     throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '对用户的称呼需为 1～30 个字符')
   }
-  if (body.extra_instructions.length > 1000) {
+  if (body.extraInstructions.length > 1000) {
     throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '补充指令不能超过 1000 个字符')
   }
-  if (!database.persona_templates.some((template) => template.key === body.persona_key)) {
+  if (!database.personaTemplates.some((template) => template.key === body.personaKey)) {
     throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '所选性格模板不存在')
   }
 }
@@ -411,19 +411,19 @@ function buildAssistantPromptSettings(
   settings: AISettings,
 ): { personaName: string; reply: (content: string) => string } {
   const template =
-    database.persona_templates.find((item) => item.key === settings.persona_key) ??
-    database.persona_templates[0]
+    database.personaTemplates.find((item) => item.key === settings.personaKey) ??
+    database.personaTemplates[0]
 
   return {
     personaName: template?.name ?? '默认模板',
     reply: (content: string) =>
       buildMockReply({
         content,
-        aiName: settings.ai_name,
-        userAlias: settings.user_alias,
-        personaKey: settings.persona_key,
+        aiName: settings.aiName,
+        userAlias: settings.userAlias,
+        personaKey: settings.personaKey,
         personaName: template?.name ?? '默认模板',
-        extraInstructions: settings.extra_instructions,
+        extraInstructions: settings.extraInstructions,
       }),
   }
 }
@@ -466,12 +466,12 @@ function persistPartialMessage(
 
   message.content = content
   message.status = status
-  message.completed_at = nowIso()
+  message.completedAt = nowIso()
   if (status === 'failed') {
     message.metadata = {
       ...message.metadata,
-      error_code: ErrorCode.LLM_UPSTREAM_ERROR,
-      error_message: 'AI 服务暂时不可用，请稍后重试',
+      errorCode: ErrorCode.LLM_UPSTREAM_ERROR,
+      errorMessage: 'AI 服务暂时不可用，请稍后重试',
     }
   }
   saveMockDatabase(database)
@@ -533,8 +533,8 @@ function buildMessageStreamResponse(
           }
 
           send('message.started', {
-            user_message: userMessage,
-            assistant_message: assistantMessage,
+            userMessage: userMessage,
+            assistantMessage: assistantMessage,
           })
           await sleep(120)
 
@@ -547,7 +547,7 @@ function buildMessageStreamResponse(
 
             accumulated += chunk
             send('message.delta', {
-              message_id: assistantMessage.id,
+              messageId: assistantMessage.id,
               delta: chunk,
             })
             emittedChunks += 1
@@ -580,24 +580,24 @@ function buildMessageStreamResponse(
             estimateTokens(`${userMessage.content}${JSON.stringify(latestMessage.metadata)}`),
           )
           const usage: MessageUsage = {
-            prompt_tokens: promptTokens,
-            completion_tokens: completionTokens,
-            total_tokens: promptTokens + completionTokens,
+            promptTokens: promptTokens,
+            completionTokens: completionTokens,
+            totalTokens: promptTokens + completionTokens,
           }
 
           latestMessage.content = accumulated
           latestMessage.status = 'completed'
-          latestMessage.completed_at = nowIso()
+          latestMessage.completedAt = nowIso()
           latestMessage.metadata = {
             ...latestMessage.metadata,
             usage,
-            finish_reason: 'stop',
+            finishReason: 'stop',
           }
           saveMockDatabase(database)
           cancelledMessageIds.delete(assistantMessage.id)
 
           send('message.usage', {
-            message_id: assistantMessage.id,
+            messageId: assistantMessage.id,
             ...usage,
           })
           send('message.completed', { message: latestMessage })
@@ -633,7 +633,6 @@ function buildMessageStreamResponse(
     headers: {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
       'X-Request-ID': requestId,
     },
   })
@@ -649,8 +648,8 @@ function prepareMessageStream(
   requestId: string,
   signal?: AbortSignal,
 ): Response {
-  const config = database.llm_configs.find(
-    (item) => item.id === conversation.llm_config_id && item.user_id === user.id,
+  const config = database.llmConfigs.find(
+    (item) => item.id === conversation.llmConfigId && item.userId === user.id,
   )
   if (!config || !config.enabled) {
     throw new MockHttpError(
@@ -661,21 +660,21 @@ function prepareMessageStream(
   }
 
   const settings = getAISettingsForConversation(database, conversation.id)
-  const template = database.persona_templates.find((item) => item.key === settings.persona_key)
+  const template = database.personaTemplates.find((item) => item.key === settings.personaKey)
   const replyText = buildAssistantPromptSettings(database, settings).reply(bodyContent)
   const now = nowIso()
 
   assistantMessage.metadata = {
     ...assistantMessage.metadata,
     model: config.model,
-    llm_config_name: config.name,
-    persona_key: settings.persona_key,
-    persona_version: template?.version ?? settings.persona_version,
-    ai_settings_snapshot: { ...settings },
+    llmConfigName: config.name,
+    personaKey: settings.personaKey,
+    personaVersion: template?.version ?? settings.personaVersion,
+    aiSettingsSnapshot: { ...settings },
   }
-  assistantMessage.completed_at = null
-  conversation.last_message_at = now
-  conversation.updated_at = now
+  assistantMessage.completedAt = null
+  conversation.lastMessageAt = now
+  conversation.updatedAt = now
   saveMockDatabase(database)
 
   return buildMessageStreamResponse(userMessage, assistantMessage, replyText, requestId, signal)
@@ -698,7 +697,7 @@ async function handleAuthRoute(
       username?: string
       phone?: string
       password?: string
-      display_name?: string
+      displayName?: string
     }>(init)
     const username = body.username?.trim() || null
     const phone = normalizePhone(body.phone)
@@ -727,10 +726,10 @@ async function handleAuthRoute(
       id: nextId('user'),
       username,
       phone,
-      display_name: body.display_name?.trim() || username || phone || '新用户',
-      avatar_url: null,
+      displayName: body.displayName?.trim() || username || phone || '新用户',
+      avatarUrl: null,
       status: 'active',
-      created_at: nowIso(),
+      createdAt: nowIso(),
       password,
     }
     database.users.push(user)
@@ -760,7 +759,7 @@ async function handleAuthRoute(
   if (segments[1] === 'logout' && method === 'POST') {
     const user = requireAuth(database, init)
     // 单会话退出：删除该用户唯一的 user_token，原 JWT 随即失效。
-    database.user_tokens = database.user_tokens.filter((item) => item.user_id !== user.id)
+    database.userTokens = database.userTokens.filter((item) => item.userId !== user.id)
     saveMockDatabase(database)
     return successResponse(null, requestId)
   }
@@ -788,39 +787,37 @@ async function handleLLMConfigRoute(
   const user = requireAuth(database, init)
 
   if (segments.length === 1 && method === 'GET') {
-    const items = database.llm_configs
-      .filter((item) => item.user_id === user.id)
+    const items = database.llmConfigs
+      .filter((item) => item.userId === user.id)
       .map(toPublicLLMConfig)
-    return successResponse({ items, next_cursor: null }, requestId)
+    return successResponse({ items, nextCursor: null }, requestId)
   }
 
   if (segments.length === 1 && method === 'POST') {
     const body = parseBody<LLMConfigInput>(init)
     validateLLMConfigInput(body)
     const record = normalizeLLMConfigRecord(body, null, user.id)
-    if (record.is_default) {
-      for (const item of database.llm_configs) {
-        if (item.user_id === user.id) {
-          item.is_default = false
+    if (record.isDefault) {
+      for (const item of database.llmConfigs) {
+        if (item.userId === user.id) {
+          item.isDefault = false
         }
       }
     }
-    database.llm_configs.push(record)
+    database.llmConfigs.push(record)
     saveMockDatabase(database)
     return successResponse(toPublicLLMConfig(record), requestId, 201)
   }
 
   if (segments.length === 2 && (method === 'PATCH' || method === 'DELETE')) {
     const id = decodeURIComponent(segments[1])
-    const index = database.llm_configs.findIndex(
-      (item) => item.id === id && item.user_id === user.id,
-    )
+    const index = database.llmConfigs.findIndex((item) => item.id === id && item.userId === user.id)
     if (index < 0) {
       throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, 'LLM 配置不存在')
     }
 
     if (method === 'DELETE') {
-      const referenced = database.conversations.some((item) => item.llm_config_id === id)
+      const referenced = database.conversations.some((item) => item.llmConfigId === id)
       if (referenced) {
         throw new MockHttpError(
           409,
@@ -828,42 +825,42 @@ async function handleLLMConfigRoute(
           '该配置正在被会话引用，请先停用或切换会话模型',
         )
       }
-      database.llm_configs.splice(index, 1)
+      database.llmConfigs.splice(index, 1)
       saveMockDatabase(database)
       return successResponse(null, requestId)
     }
 
     const body = parseBody<LLMConfigInput>(init)
     validateLLMConfigInput(body)
-    const existing = database.llm_configs[index]
+    const existing = database.llmConfigs[index]
     const updated = normalizeLLMConfigRecord(body, existing, user.id)
-    if (updated.is_default) {
-      for (const item of database.llm_configs) {
-        if (item.user_id === user.id && item.id !== id) {
-          item.is_default = false
+    if (updated.isDefault) {
+      for (const item of database.llmConfigs) {
+        if (item.userId === user.id && item.id !== id) {
+          item.isDefault = false
         }
       }
     }
-    database.llm_configs[index] = updated
+    database.llmConfigs[index] = updated
     saveMockDatabase(database)
     return successResponse(toPublicLLMConfig(updated), requestId)
   }
 
   if (segments.length === 3 && segments[2] === 'test' && method === 'POST') {
     const id = decodeURIComponent(segments[1])
-    const config = database.llm_configs.find((item) => item.id === id && item.user_id === user.id)
+    const config = database.llmConfigs.find((item) => item.id === id && item.userId === user.id)
     if (!config) {
       throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, 'LLM 配置不存在')
     }
 
     await sleep(520)
-    const failed = /invalid|fail/i.test(config.base_url) || /invalid|fail/i.test(config.model)
-    config.last_test_at = nowIso()
-    config.last_test_status = failed ? 'failed' : 'success'
-    config.last_test_message = failed
+    const failed = /invalid|fail/i.test(config.baseUrl) || /invalid|fail/i.test(config.model)
+    config.lastTestAt = nowIso()
+    config.lastTestStatus = failed ? 'failed' : 'success'
+    config.lastTestMessage = failed
       ? '无法连接到模型服务，请检查 Base URL、密钥和模型名称'
       : '连接成功，模型响应正常'
-    config.updated_at = nowIso()
+    config.updatedAt = nowIso()
     saveMockDatabase(database)
     if (failed) {
       throw new MockHttpError(
@@ -875,8 +872,8 @@ async function handleLLMConfigRoute(
 
     const result: LLMConfigTestResult = {
       success: true,
-      message: config.last_test_message,
-      latency_ms: 520,
+      message: config.lastTestMessage,
+      latencyMs: 520,
     }
     return successResponse(result, requestId)
   }
@@ -901,44 +898,44 @@ async function handleConversationRoute(
   if (segments.length === 1) {
     if (method === 'GET') {
       const items = database.conversations
-        .filter((item) => item.user_id === user.id)
+        .filter((item) => item.userId === user.id)
         .sort(
           (left, right) =>
-            new Date(right.last_message_at).getTime() - new Date(left.last_message_at).getTime(),
+            new Date(right.lastMessageAt).getTime() - new Date(left.lastMessageAt).getTime(),
         )
         .map((item) => serializeConversation(item, database))
-      return successResponse({ items, next_cursor: null }, requestId)
+      return successResponse({ items, nextCursor: null }, requestId)
     }
 
     if (method === 'POST') {
-      const body = parseBody<{ llm_config_id?: string | null }>(init)
+      const body = parseBody<{ llmConfigId?: string | null }>(init)
       let selectedConfig: MockLLMConfigRecord | undefined
-      if (body.llm_config_id) {
-        selectedConfig = database.llm_configs.find(
-          (item) => item.id === body.llm_config_id && item.user_id === user.id && item.enabled,
+      if (body.llmConfigId) {
+        selectedConfig = database.llmConfigs.find(
+          (item) => item.id === body.llmConfigId && item.userId === user.id && item.enabled,
         )
         if (!selectedConfig) {
           throw new MockHttpError(422, ErrorCode.LLM_CONFIG_INVALID, '所选 LLM 配置不可用')
         }
       } else {
         selectedConfig =
-          database.llm_configs.find(
-            (item) => item.user_id === user.id && item.is_default && item.enabled,
-          ) ?? database.llm_configs.find((item) => item.user_id === user.id && item.enabled)
+          database.llmConfigs.find(
+            (item) => item.userId === user.id && item.isDefault && item.enabled,
+          ) ?? database.llmConfigs.find((item) => item.userId === user.id && item.enabled)
       }
 
       const now = nowIso()
       const conversation: MockConversationRecord = {
         id: nextId('conv'),
-        user_id: user.id,
+        userId: user.id,
         title: '新会话',
-        llm_config_id: selectedConfig?.id ?? null,
-        last_message_at: now,
-        created_at: now,
-        updated_at: now,
+        llmConfigId: selectedConfig?.id ?? null,
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
       }
       database.conversations.push(conversation)
-      database.ai_settings.push(createDefaultAISettings(conversation.id, database))
+      database.aiSettings.push(createDefaultAISettings(conversation.id, database))
       saveMockDatabase(database)
       return successResponse(serializeConversation(conversation, database), requestId, 201)
     }
@@ -946,7 +943,7 @@ async function handleConversationRoute(
 
   if (segments.length === 2 && method === 'PATCH') {
     const conversation = getConversationForUser(database, user, decodeURIComponent(segments[1]))
-    const body = parseBody<{ title?: string; llm_config_id?: string | null }>(init)
+    const body = parseBody<{ title?: string; llmConfigId?: string | null }>(init)
 
     if (body.title !== undefined) {
       const title = body.title.trim()
@@ -956,21 +953,21 @@ async function handleConversationRoute(
       conversation.title = title
     }
 
-    if (body.llm_config_id !== undefined) {
-      if (body.llm_config_id === null) {
-        conversation.llm_config_id = null
+    if (body.llmConfigId !== undefined) {
+      if (body.llmConfigId === null) {
+        conversation.llmConfigId = null
       } else {
-        const config = database.llm_configs.find(
-          (item) => item.id === body.llm_config_id && item.user_id === user.id && item.enabled,
+        const config = database.llmConfigs.find(
+          (item) => item.id === body.llmConfigId && item.userId === user.id && item.enabled,
         )
         if (!config) {
           throw new MockHttpError(422, ErrorCode.LLM_CONFIG_INVALID, '所选 LLM 配置不可用')
         }
-        conversation.llm_config_id = config.id
+        conversation.llmConfigId = config.id
       }
     }
 
-    conversation.updated_at = nowIso()
+    conversation.updatedAt = nowIso()
     saveMockDatabase(database)
     return successResponse(serializeConversation(conversation, database), requestId)
   }
@@ -978,8 +975,8 @@ async function handleConversationRoute(
   if (segments.length === 2 && method === 'DELETE') {
     const id = decodeURIComponent(segments[1])
     const conversation = getConversationForUser(database, user, id)
-    database.messages = database.messages.filter((item) => item.conversation_id !== id)
-    database.ai_settings = database.ai_settings.filter((item) => item.conversation_id !== id)
+    database.messages = database.messages.filter((item) => item.conversationId !== id)
+    database.aiSettings = database.aiSettings.filter((item) => item.conversationId !== id)
     database.conversations = database.conversations.filter((item) => item.id !== conversation.id)
     saveMockDatabase(database)
     return successResponse(null, requestId)
@@ -1016,25 +1013,25 @@ async function handleAISettingsRoute(
   if (segments.length === 3 && method === 'PATCH') {
     const body = parseBody<AISettingsInput>(init)
     validateAISettingsInput(body, database)
-    const template = database.persona_templates.find((item) => item.key === body.persona_key)
-    settings.ai_name = body.ai_name.trim()
-    settings.user_alias = body.user_alias.trim()
-    settings.persona_key = body.persona_key
-    settings.persona_version = template?.version ?? settings.persona_version
-    settings.extra_instructions = body.extra_instructions.trim()
-    settings.updated_at = nowIso()
+    const template = database.personaTemplates.find((item) => item.key === body.personaKey)
+    settings.aiName = body.aiName.trim()
+    settings.userAlias = body.userAlias.trim()
+    settings.personaKey = body.personaKey
+    settings.personaVersion = template?.version ?? settings.personaVersion
+    settings.extraInstructions = body.extraInstructions.trim()
+    settings.updatedAt = nowIso()
     saveMockDatabase(database)
     return successResponse(settings, requestId)
   }
 
   if (segments.length === 4 && segments[3] === 'reset' && method === 'POST') {
     const defaults = createDefaultAISettings(conversation.id, database)
-    settings.ai_name = defaults.ai_name
-    settings.user_alias = defaults.user_alias
-    settings.persona_key = defaults.persona_key
-    settings.persona_version = defaults.persona_version
-    settings.extra_instructions = ''
-    settings.updated_at = nowIso()
+    settings.aiName = defaults.aiName
+    settings.userAlias = defaults.userAlias
+    settings.personaKey = defaults.personaKey
+    settings.personaVersion = defaults.personaVersion
+    settings.extraInstructions = ''
+    settings.updatedAt = nowIso()
     saveMockDatabase(database)
     return successResponse(settings, requestId)
   }
@@ -1063,7 +1060,7 @@ async function handleMessageRoutes(
     const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 100)
     const cursor = Number(url.searchParams.get('cursor'))
     const allMessages = database.messages
-      .filter((item) => item.conversation_id === conversation.id)
+      .filter((item) => item.conversationId === conversation.id)
       .sort((left, right) => left.seq - right.seq)
     const eligibleMessages =
       Number.isFinite(cursor) && cursor > 0
@@ -1072,11 +1069,11 @@ async function handleMessageRoutes(
     const items = eligibleMessages.slice(-limit)
     const hasMore = eligibleMessages.length > items.length
     const nextCursor = hasMore && items.length > 0 ? String(items[0].seq) : null
-    return successResponse({ items, next_cursor: nextCursor }, requestId)
+    return successResponse({ items, nextCursor: nextCursor }, requestId)
   }
 
   if (segments.length === 3 && method === 'POST') {
-    const body = parseBody<{ content?: string; client_message_id?: string }>(init)
+    const body = parseBody<{ content?: string; clientMessageId?: string }>(init)
     const content = body.content?.trim() ?? ''
     if (!content) {
       throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '消息内容不能为空')
@@ -1084,19 +1081,18 @@ async function handleMessageRoutes(
     if (content.length > 20_000) {
       throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '单条消息不能超过 20,000 个字符')
     }
-    if (!body.client_message_id) {
+    if (!body.clientMessageId) {
       throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '缺少客户端消息 ID')
     }
     if (
       database.messages.some(
         (item) =>
-          item.conversation_id === conversation.id &&
-          item.client_message_id === body.client_message_id,
+          item.conversationId === conversation.id && item.clientMessageId === body.clientMessageId,
       )
     ) {
       throw new MockHttpError(409, ErrorCode.IDEMPOTENCY_CONFLICT, '该消息已经发送，请勿重复提交')
     }
-    if (!conversation.llm_config_id) {
+    if (!conversation.llmConfigId) {
       throw new MockHttpError(
         422,
         ErrorCode.LLM_CONFIG_INVALID,
@@ -1104,8 +1100,8 @@ async function handleMessageRoutes(
       )
     }
 
-    const config = database.llm_configs.find(
-      (item) => item.id === conversation.llm_config_id && item.user_id === user.id && item.enabled,
+    const config = database.llmConfigs.find(
+      (item) => item.id === conversation.llmConfigId && item.userId === user.id && item.enabled,
     )
     if (!config) {
       throw new MockHttpError(
@@ -1116,34 +1112,34 @@ async function handleMessageRoutes(
     }
 
     const lastSeq = database.messages
-      .filter((item) => item.conversation_id === conversation.id)
+      .filter((item) => item.conversationId === conversation.id)
       .reduce((max, item) => Math.max(max, item.seq), 0)
     const now = nowIso()
     const userMessage: Message = {
       id: nextId('msg'),
-      conversation_id: conversation.id,
+      conversationId: conversation.id,
       seq: lastSeq + 1,
       role: 'user',
       content,
       status: 'completed',
-      reply_to_id: null,
-      client_message_id: body.client_message_id,
+      replyToId: null,
+      clientMessageId: body.clientMessageId,
       metadata: {},
-      created_at: now,
-      completed_at: now,
+      createdAt: now,
+      completedAt: now,
     }
     const assistantMessage: Message = {
       id: nextId('msg'),
-      conversation_id: conversation.id,
+      conversationId: conversation.id,
       seq: lastSeq + 2,
       role: 'assistant',
       content: '',
       status: 'streaming',
-      reply_to_id: userMessage.id,
-      client_message_id: null,
+      replyToId: userMessage.id,
+      clientMessageId: null,
       metadata: {},
-      created_at: now,
-      completed_at: null,
+      createdAt: now,
+      completedAt: null,
     }
 
     if (!conversation.title || conversation.title === '新会话') {
@@ -1151,8 +1147,8 @@ async function handleMessageRoutes(
       conversation.title =
         normalizedTitle.length > 30 ? `${normalizedTitle.slice(0, 29)}…` : normalizedTitle
     }
-    conversation.last_message_at = now
-    conversation.updated_at = now
+    conversation.lastMessageAt = now
+    conversation.updatedAt = now
     database.messages.push(userMessage, assistantMessage)
     cancelledMessageIds.delete(assistantMessage.id)
     saveMockDatabase(database)
@@ -1173,7 +1169,7 @@ async function handleMessageRoutes(
     const message = database.messages.find(
       (item) =>
         item.id === decodeURIComponent(segments[3]) &&
-        item.conversation_id === conversation.id &&
+        item.conversationId === conversation.id &&
         item.role === 'assistant',
     )
     if (!message) {
@@ -1182,7 +1178,7 @@ async function handleMessageRoutes(
     cancelledMessageIds.add(message.id)
     if (message.status === 'pending' || message.status === 'streaming') {
       message.status = 'canceled'
-      message.completed_at = nowIso()
+      message.completedAt = nowIso()
       saveMockDatabase(database)
     }
     return successResponse(message, requestId)
@@ -1192,7 +1188,7 @@ async function handleMessageRoutes(
     const message = database.messages.find(
       (item) =>
         item.id === decodeURIComponent(segments[3]) &&
-        item.conversation_id === conversation.id &&
+        item.conversationId === conversation.id &&
         item.role === 'assistant',
     )
     if (!message) {
@@ -1203,7 +1199,7 @@ async function handleMessageRoutes(
     }
 
     const userMessage = database.messages.find(
-      (item) => item.id === message.reply_to_id && item.role === 'user',
+      (item) => item.id === message.replyToId && item.role === 'user',
     )
     if (!userMessage) {
       throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, '原用户消息不存在')
@@ -1211,12 +1207,12 @@ async function handleMessageRoutes(
 
     message.content = ''
     message.status = 'streaming'
-    message.completed_at = null
+    message.completedAt = null
     message.metadata = {
       ...message.metadata,
-      error_code: null,
-      error_message: null,
-      finish_reason: null,
+      errorCode: null,
+      errorMessage: null,
+      finishReason: null,
     }
     cancelledMessageIds.delete(message.id)
     saveMockDatabase(database)
@@ -1246,26 +1242,21 @@ async function routeRequest(
 ): Promise<Response> {
   const segments = path.split('/').filter(Boolean)
 
-  if (
-    segments[0] === 'users' &&
-    segments[1] === 'me' &&
-    segments.length === 2 &&
-    method === 'PATCH'
-  ) {
+  if (segments[0] === 'user' && segments.length === 1 && method === 'PATCH') {
     const user = requireAuth(database, init)
-    const body = parseBody<{ display_name?: string }>(init)
-    const displayName = body.display_name?.trim() ?? ''
+    const body = parseBody<{ displayName?: string }>(init)
+    const displayName = body.displayName?.trim() ?? ''
     if (!displayName || displayName.length > 50) {
       throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '展示名称需为 1～50 个字符')
     }
-    user.display_name = displayName
+    user.displayName = displayName
     saveMockDatabase(database)
     return successResponse(toPublicUser(user), requestId)
   }
 
   if (segments[0] === 'persona-templates' && segments.length === 1 && method === 'GET') {
     requireAuth(database, init)
-    return successResponse({ items: database.persona_templates, next_cursor: null }, requestId)
+    return successResponse({ items: database.personaTemplates, nextCursor: null }, requestId)
   }
 
   const authResponse = await handleAuthRoute(segments, method, init, database, requestId)

@@ -3,7 +3,7 @@ import type { User } from '@/types/models'
 import { requestData } from './http'
 
 export interface UpdateProfilePayload {
-  display_name: string
+  displayName: string
 }
 
 export const usersApi = {

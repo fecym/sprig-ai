@@ -153,8 +153,8 @@ async def handle_unexpected_error(_request: Request, exc: Exception) -> JSONResp
     debug_data: dict[str, str] | None = None
     if settings.expose_debug_errors:
         debug_data = {
-            "exception_type": type(exc).__name__,
-            "exception_message": str(exc),
+            "exceptionType": type(exc).__name__,
+            "exceptionMessage": str(exc),
             "traceback": "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)),
         }
 

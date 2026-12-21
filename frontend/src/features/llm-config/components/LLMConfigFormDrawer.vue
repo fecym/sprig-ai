@@ -56,7 +56,7 @@ const visible = computed({
 
 const isEditing = computed(() => props.config !== null)
 const protocolMeta = computed(() => getProtocolMeta(form.protocol))
-const hasStoredKey = computed(() => Boolean(props.config?.has_api_key))
+const hasStoredKey = computed(() => Boolean(props.config?.hasApiKey))
 
 const protocolOptions: SelectOption[] = LLM_PROTOCOL_OPTIONS.map((option) => ({
   label: option.label,
@@ -98,8 +98,8 @@ const apiKeyPlaceholder = computed(() => {
   if (!isEditing.value) {
     return '输入 API Key；本地模型可留空'
   }
-  if (props.config?.has_api_key) {
-    return `已保存（•••• ${props.config.api_key_last4}），留空保持不变`
+  if (props.config?.hasApiKey) {
+    return `已保存（•••• ${props.config.apiKeyLast4}），留空保持不变`
   }
   return '当前未保存 API Key，留空保持不变'
 })
@@ -108,15 +108,15 @@ function syncForm(): void {
   const config = props.config
   form.name = config?.name ?? ''
   form.protocol = config?.protocol ?? 'openai_chat_completions'
-  form.baseUrl = config?.base_url ?? ''
+  form.baseUrl = config?.baseUrl ?? ''
   form.model = config?.model ?? ''
   form.apiKey = ''
   form.clearApiKey = false
-  form.temperature = config?.default_params.temperature ?? 0.7
-  form.maxTokens = config?.default_params.max_tokens ?? 2048
-  form.timeoutSeconds = config?.default_params.timeout_seconds ?? 60
-  form.maxContextTokens = config?.max_context_tokens ?? 64_000
-  form.isDefault = config?.is_default ?? false
+  form.temperature = config?.defaultParams.temperature ?? 0.7
+  form.maxTokens = config?.defaultParams.maxTokens ?? 2048
+  form.timeoutSeconds = config?.defaultParams.timeoutSeconds ?? 60
+  form.maxContextTokens = config?.maxContextTokens ?? 64_000
+  form.isDefault = config?.isDefault ?? false
   form.enabled = config?.enabled ?? true
   validationError.value = ''
   void formRef.value?.restoreValidation()
@@ -173,26 +173,26 @@ async function handleSubmit(): Promise<void> {
   }
   validationError.value = ''
 
-  // 先构造公共字段；api_key 仅在需要替换或清除时才显式传入，留空表示沿用原密钥。
+  // 先构造公共字段；apiKey 仅在需要替换或清除时才显式传入，留空表示沿用原密钥。
   const payload: LLMConfigInput = {
     name: form.name.trim(),
     protocol: form.protocol,
-    base_url: form.baseUrl.trim().replace(/\/+$/, ''),
+    baseUrl: form.baseUrl.trim().replace(/\/+$/, ''),
     model: form.model.trim(),
-    default_params: {
+    defaultParams: {
       temperature,
-      max_tokens: maxTokens,
-      timeout_seconds: form.timeoutSeconds === null ? undefined : Math.round(form.timeoutSeconds),
+      maxTokens: maxTokens,
+      timeoutSeconds: form.timeoutSeconds === null ? undefined : Math.round(form.timeoutSeconds),
     },
-    max_context_tokens: form.maxContextTokens === null ? null : Math.round(form.maxContextTokens),
-    is_default: form.isDefault && form.enabled,
+    maxContextTokens: form.maxContextTokens === null ? null : Math.round(form.maxContextTokens),
+    isDefault: form.isDefault && form.enabled,
     enabled: form.enabled,
   }
 
   if (form.clearApiKey) {
-    payload.api_key = null
+    payload.apiKey = null
   } else if (form.apiKey.trim()) {
-    payload.api_key = form.apiKey.trim()
+    payload.apiKey = form.apiKey.trim()
   }
 
   emit('submit', payload, props.config?.id ?? null)

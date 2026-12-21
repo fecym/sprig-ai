@@ -13,7 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import security
 from app.core.errors import AppError, ErrorCode
 from app.models.user import User, UserToken
-from app.schemas.user import UserCreateRequest, UserLoginOut, UserLoginRequest, UserOut, UserUpdateRequest
+from app.schemas.user import (
+    UserCreateRequest,
+    UserLoginOut,
+    UserLoginRequest,
+    UserOut,
+    UserUpdateRequest,
+)
 
 
 class UserService:
@@ -149,7 +155,7 @@ class UserService:
 
         token, _meta = await self.create_token(user)
         return UserLoginOut(
-            accessToken=token,  # 这里跟别名走
+            access_token=token,
             user=UserOut.model_validate(user),
         )
 

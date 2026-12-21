@@ -3,12 +3,12 @@ import type { Conversation, Paginated } from '@/types/models'
 import { request, requestData } from './http'
 
 export interface CreateConversationPayload {
-  llm_config_id?: string | null
+  llmConfigId?: string | null
 }
 
 export interface UpdateConversationPayload {
   title?: string
-  llm_config_id?: string | null
+  llmConfigId?: string | null
 }
 
 export const conversationsApi = {

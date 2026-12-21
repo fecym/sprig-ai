@@ -53,7 +53,7 @@ function persistUser(user: User | null): void {
 /**
  * 当前登录用户和单会话 JWT。
  *
- * 项目采用单账号单会话：后端 user_token 表只保存 user_id、jti、expires_at。
+ * 项目采用单账号单会话：后端 user_token 表字段为 user_id、jti、expires_at。
  * 前端没有 refresh token，登录后直接把 JWT 和用户摘要保存到 Pinia，并同步
  * localStorage 用于页面刷新后的登录态恢复。
  *

@@ -54,7 +54,7 @@ async def test_demo_note_crud_flow(demo_client: AsyncClient) -> None:
         json={
             "title": "  第一条示例  ",
             "content": "从 ORM 模型、Service 到 FastAPI Router。",
-            "is_published": False,
+            "isPublished": False,
         },
     )
 
@@ -80,7 +80,7 @@ async def test_demo_note_crud_flow(demo_client: AsyncClient) -> None:
     assert list_response.status_code == 200
     list_body = list_response.json()
     assert list_body["code"] == ErrorCode.SUCCESS
-    assert list_body["data"]["next_cursor"] is None
+    assert list_body["data"]["nextCursor"] is None
     assert [item["id"] for item in list_body["data"]["items"]] == [note_id]
 
     detail_response = await demo_client.get(f"/api/v1/demo/notes/{note_id}")
@@ -91,13 +91,13 @@ async def test_demo_note_crud_flow(demo_client: AsyncClient) -> None:
         f"/api/v1/demo/notes/{note_id}",
         json={
             "title": "更新后的标题",
-            "is_published": True,
+            "isPublished": True,
         },
     )
     assert update_response.status_code == 200
     update_body = update_response.json()
     assert update_body["data"]["title"] == "更新后的标题"
-    assert update_body["data"]["is_published"] is True
+    assert update_body["data"]["isPublished"] is True
 
     delete_response = await demo_client.delete(f"/api/v1/demo/notes/{note_id}")
     assert delete_response.status_code == 200

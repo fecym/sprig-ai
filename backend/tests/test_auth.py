@@ -46,7 +46,7 @@ async def test_register_and_login_flow(auth_client: AsyncClient) -> None:
     register_payload = {
         "username": "alice",
         "phone": "13800000001",
-        "display_name": "Alice",
+        "displayName": "Alice",
         "password": "sprig1234",
     }
 
@@ -59,8 +59,8 @@ async def test_register_and_login_flow(auth_client: AsyncClient) -> None:
     UUID(user["id"])
     assert user["username"] == "alice"
     assert user["phone"] == "13800000001"
-    assert user["display_name"] == "Alice"
-    assert user["avatar_url"] is None
+    assert user["displayName"] == "Alice"
+    assert user["avatarUrl"] is None
     assert user["status"] == "active"
 
     duplicate_response = await auth_client.post(
@@ -85,9 +85,9 @@ async def test_register_and_login_flow(auth_client: AsyncClient) -> None:
         assert login_response.status_code == 200
         login_body = login_response.json()
         assert login_body["code"] == ErrorCode.SUCCESS
-        assert login_body["data"]["access_token"]
+        assert login_body["data"]["accessToken"]
         assert login_body["data"]["user"]["id"] == user["id"]
-        access_tokens.append(login_body["data"]["access_token"])
+        access_tokens.append(login_body["data"]["accessToken"])
 
     missing_token_response = await auth_client.get("/api/v1/auth/me")
     assert missing_token_response.status_code == 401
@@ -108,6 +108,14 @@ async def test_register_and_login_flow(auth_client: AsyncClient) -> None:
     )
     assert me_response.status_code == 200
     assert me_response.json()["data"]["id"] == user["id"]
+
+    update_response = await auth_client.patch(
+        "/api/v1/user",
+        headers={"Authorization": f"Bearer {current_token}"},
+        json={"displayName": "Alice Updated"},
+    )
+    assert update_response.status_code == 200
+    assert update_response.json()["data"]["displayName"] == "Alice Updated"
 
     wrong_password_response = await auth_client.post(
         "/api/v1/auth/login",

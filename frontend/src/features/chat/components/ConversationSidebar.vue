@@ -71,7 +71,7 @@ const groups = computed<ConversationGroup[]>(() => {
   ]
 
   for (const conversation of props.conversations) {
-    const timestamp = new Date(conversation.last_message_at).getTime()
+    const timestamp = new Date(conversation.lastMessageAt).getTime()
     if (timestamp >= startOfToday) {
       buckets[0].items.push(conversation)
     } else if (timestamp >= sevenDaysAgo) {
@@ -197,12 +197,12 @@ function submitRename(): void {
               >
                 <span class="conversation-item__title">{{ conversation.title }}</span>
                 <span class="conversation-item__preview">
-                  {{ conversation.last_message_preview || '还没有消息' }}
+                  {{ conversation.lastMessagePreview || '还没有消息' }}
                 </span>
                 <span class="conversation-item__meta">
-                  {{ formatConversationTime(conversation.last_message_at) }}
-                  <template v-if="conversation.llm_config_name">
-                    · {{ conversation.llm_config_name }}
+                  {{ formatConversationTime(conversation.lastMessageAt) }}
+                  <template v-if="conversation.llmConfigName">
+                    · {{ conversation.llmConfigName }}
                   </template>
                 </span>
               </button>

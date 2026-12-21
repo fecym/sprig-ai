@@ -1,3 +1,8 @@
+/**
+ * Mock 后端内部数据结构。
+ *
+ * 接口协议统一使用 camelCase，Mock 与真实 FastAPI 返回完全相同的字段格式。
+ */
 import type {
   AISettings,
   Conversation,
@@ -13,32 +18,29 @@ export interface MockUserRecord extends User {
 
 /**
  * 单会话 token 表模拟。
- * 与后端 user_token 表保持一致，只保存用户、jti 和过期时间。
+ * 只保存用户、jti 和过期时间。
  */
 export interface MockUserTokenRecord {
-  user_id: string
+  userId: string
   jti: string
-  expires_at: string
+  expiresAt: string
 }
 
 export type MockLLMConfigRecord = LLMConfig & {
-  user_id: string
+  userId: string
 }
 
-export type MockConversationRecord = Omit<
-  Conversation,
-  'llm_config_name' | 'last_message_preview'
-> & {
-  user_id: string
+export type MockConversationRecord = Omit<Conversation, 'llmConfigName' | 'lastMessagePreview'> & {
+  userId: string
 }
 
 export interface MockDatabase {
   version: number
   users: MockUserRecord[]
-  user_tokens: MockUserTokenRecord[]
-  llm_configs: MockLLMConfigRecord[]
+  userTokens: MockUserTokenRecord[]
+  llmConfigs: MockLLMConfigRecord[]
   conversations: MockConversationRecord[]
-  ai_settings: AISettings[]
+  aiSettings: AISettings[]
   messages: Message[]
-  persona_templates: PersonaTemplate[]
+  personaTemplates: PersonaTemplate[]
 }

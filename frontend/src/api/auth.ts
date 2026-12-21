@@ -3,7 +3,7 @@ import type { AuthSession, User } from '@/types/models'
 import { request, requestData } from './http'
 
 export interface LoginPayload {
-  /** 后端登录参数字段固定为 username，值可以是用户名或手机号。 */
+  /** 后端登录字段固定为 username，值可以是用户名或手机号。 */
   username: string
   password: string
 }
@@ -12,7 +12,7 @@ export interface RegisterPayload {
   username?: string
   phone?: string
   password: string
-  display_name?: string
+  displayName?: string
 }
 
 export const authApi = {

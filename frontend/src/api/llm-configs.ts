@@ -16,7 +16,7 @@ export const llmConfigsApi = {
 
   /**
    * 更新配置。
-   * api_key 不传/空串表示保留原密钥，非空字符串表示替换，null 表示清除。
+   * apiKey 不传/空串表示保留原密钥，非空字符串表示替换，null 表示清除。
    */
   update(id: string, payload: Partial<LLMConfigInput>): Promise<LLMConfig> {
     return requestData<LLMConfig>(`llm-configs/${encodeURIComponent(id)}`, {

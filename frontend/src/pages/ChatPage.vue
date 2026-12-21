@@ -54,13 +54,13 @@ const isCreatingConversation = ref(false)
 
 const userInitial = computed(() => {
   const user = sessionStore.currentUser
-  return getInitials(user?.display_name || user?.username || '我')
+  return getInitials(user?.displayName || user?.username || '我')
 })
 
-const assistantName = computed(() => aiSettings.value?.ai_name || '小语')
+const assistantName = computed(() => aiSettings.value?.aiName || '小语')
 
 const activePersonaName = computed(() => {
-  const key = aiSettings.value?.persona_key
+  const key = aiSettings.value?.personaKey
   return personaTemplates.value.find((template) => template.key === key)?.name ?? '默认模板'
 })
 
@@ -72,7 +72,7 @@ const modelOptions = computed(() =>
 )
 
 const selectedModelId = computed(() =>
-  hasAvailableModel.value ? (activeConversation.value?.llm_config_id ?? null) : null,
+  hasAvailableModel.value ? (activeConversation.value?.llmConfigId ?? null) : null,
 )
 
 const modelLabel = computed(() => {

@@ -18,7 +18,7 @@ export function useProfilePage() {
   async function updateDisplayName(displayName: string): Promise<User | null> {
     isSaving.value = true
     try {
-      const user = await usersApi.updateMe({ display_name: displayName.trim() })
+      const user = await usersApi.updateMe({ displayName: displayName.trim() })
       toast.success('个人资料已更新')
       return user
     } catch (error) {

@@ -146,7 +146,7 @@ async function handleRegister(): Promise<void> {
     username: registerModel.username.trim() || undefined,
     phone: registerModel.phone.trim() || undefined,
     password: registerModel.password,
-    display_name: registerModel.displayName.trim() || undefined,
+    displayName: registerModel.displayName.trim() || undefined,
   })
   if (!session) {
     return

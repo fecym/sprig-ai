@@ -65,13 +65,14 @@ function buildTopicBody(content: string): string {
 export function buildMockReply(input: MockReplyInput): string {
   const body = buildTopicBody(input.content)
 
-  const openings: Record<string, string> = {
-    warm_companion: `${input.userAlias}，我们先不着急，一点一点把这件事理顺。`,
-    rational_advisor: '先给结论：这件事可以按下面的顺序推进。',
-    playful_humor: '来，先把这个问题拆开，事情会清楚很多。',
-    concise_professional: '建议如下：',
-  }
-  const opening = openings[input.personaKey] ?? openings.warm_companion
+  // 性格模板 key 是后端协议值，不属于前端变量名，因此放在 Map 中作为普通字符串值。
+  const openings = new Map<string, string>([
+    ['warm_companion', `${input.userAlias}，我们先不着急，一点一点把这件事理顺。`],
+    ['rational_advisor', '先给结论：这件事可以按下面的顺序推进。'],
+    ['playful_humor', '来，先把这个问题拆开，事情会清楚很多。'],
+    ['concise_professional', '建议如下：'],
+  ])
+  const opening = openings.get(input.personaKey) ?? openings.get('warm_companion') ?? ''
   const instructionNote = input.extraInstructions.trim() ? `\n\n> 已按补充要求调整回答方式。` : ''
 
   return [

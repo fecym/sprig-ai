@@ -64,7 +64,7 @@ export function useChatWorkspace() {
 
   const activeLLMConfig = computed(
     () =>
-      llmConfigs.value.find((config) => config.id === activeConversation.value?.llm_config_id) ??
+      llmConfigs.value.find((config) => config.id === activeConversation.value?.llmConfigId) ??
       null,
   )
 
@@ -114,7 +114,7 @@ export function useChatWorkspace() {
         return
       }
       messages.value = messageResponse.items
-      nextMessageCursor.value = messageResponse.next_cursor
+      nextMessageCursor.value = messageResponse.nextCursor
       aiSettings.value = settings
     } catch (error) {
       if (currentToken !== loadToken) {
@@ -180,11 +180,11 @@ export function useChatWorkspace() {
   async function createConversation(): Promise<void> {
     try {
       const defaultConfig =
-        enabledLLMConfigs.value.find((config) => config.is_default) ??
+        enabledLLMConfigs.value.find((config) => config.isDefault) ??
         enabledLLMConfigs.value[0] ??
         null
       const conversation = await conversationsApi.create({
-        llm_config_id: defaultConfig?.id ?? null,
+        llmConfigId: defaultConfig?.id ?? null,
       })
       conversations.value = [conversation, ...conversations.value]
       await router.push({ name: 'chat', params: { conversationId: conversation.id } })
@@ -238,12 +238,12 @@ export function useChatWorkspace() {
   /** 只更新会话当前引用的模型，历史消息继续保留各自生成时的模型快照。 */
   async function setConversationLLMConfig(configId: string | null): Promise<void> {
     const conversation = activeConversation.value
-    if (!conversation || conversation.llm_config_id === configId) {
+    if (!conversation || conversation.llmConfigId === configId) {
       return
     }
     try {
       const updated = await conversationsApi.update(conversation.id, {
-        llm_config_id: configId,
+        llmConfigId: configId,
       })
       conversations.value = conversations.value.map((item) =>
         item.id === conversation.id ? updated : item,
@@ -255,7 +255,7 @@ export function useChatWorkspace() {
     }
   }
 
-  /** 使用 next_cursor 加载更早消息并前置到当前消息列表。 */
+  /** 使用 nextCursor 加载更早消息并前置到当前消息列表。 */
   async function loadMoreMessages(): Promise<void> {
     const conversationId = activeConversation.value?.id
     if (!conversationId || !nextMessageCursor.value || isLoadingMore.value) {
@@ -268,7 +268,7 @@ export function useChatWorkspace() {
         limit: 50,
       })
       messages.value = [...response.items, ...messages.value]
-      nextMessageCursor.value = response.next_cursor
+      nextMessageCursor.value = response.nextCursor
     } catch (error) {
       toast.error(getErrorMessage(error, '加载更早消息失败'))
     } finally {
@@ -285,24 +285,24 @@ export function useChatWorkspace() {
     for await (const event of stream) {
       if (event.type === 'message.started') {
         // 用后端真实 ID/seq 替换临时消息，并记录当前正在流式生成的助手消息。
-        updateMessage(messages.value, event.data.user_message)
-        updateMessage(messages.value, event.data.assistant_message)
-        activeAssistantMessageId.value = event.data.assistant_message.id
+        updateMessage(messages.value, event.data.userMessage)
+        updateMessage(messages.value, event.data.assistantMessage)
+        activeAssistantMessageId.value = event.data.assistantMessage.id
         messages.value.sort((left, right) => left.seq - right.seq)
       } else if (event.type === 'message.delta') {
-        const target = findAssistantMessage(event.data.message_id)
+        const target = findAssistantMessage(event.data.messageId)
         if (target) {
           target.content += event.data.delta
         }
       } else if (event.type === 'message.usage') {
-        const target = findAssistantMessage(event.data.message_id)
+        const target = findAssistantMessage(event.data.messageId)
         if (target) {
           target.metadata = {
             ...target.metadata,
             usage: {
-              prompt_tokens: event.data.prompt_tokens,
-              completion_tokens: event.data.completion_tokens,
-              total_tokens: event.data.total_tokens,
+              promptTokens: event.data.promptTokens,
+              completionTokens: event.data.completionTokens,
+              totalTokens: event.data.totalTokens,
             },
           }
         }
@@ -331,16 +331,16 @@ export function useChatWorkspace() {
     const now = new Date().toISOString()
     const optimisticMessage: Message = {
       id: createClientId('temp'),
-      conversation_id: conversation.id,
+      conversationId: conversation.id,
       seq: (messages.value.at(-1)?.seq ?? 0) + 1,
       role: 'user',
       content: normalizedContent,
       status: 'completed',
-      reply_to_id: null,
-      client_message_id: clientMessageId,
+      replyToId: null,
+      clientMessageId: clientMessageId,
       metadata: {},
-      created_at: now,
-      completed_at: now,
+      createdAt: now,
+      completedAt: now,
     }
     // 乐观插入用户消息，让界面立即响应；message.started 会用服务端消息替换它。
     messages.value.push(optimisticMessage)
@@ -354,7 +354,7 @@ export function useChatWorkspace() {
       await consumeMessageStream(
         messagesApi.sendMessageStream(
           conversation.id,
-          { client_message_id: clientMessageId, content: normalizedContent },
+          { clientMessageId: clientMessageId, content: normalizedContent },
           controller.signal,
         ),
       )
@@ -370,15 +370,15 @@ export function useChatWorkspace() {
         target.status = 'failed'
         target.metadata = {
           ...target.metadata,
-          error_code: ErrorCode.LLM_UPSTREAM_ERROR,
-          error_message: getErrorMessage(error, 'AI 回复生成失败'),
+          errorCode: ErrorCode.LLM_UPSTREAM_ERROR,
+          errorMessage: getErrorMessage(error, 'AI 回复生成失败'),
         }
       } else {
         // 流尚未开始时失败（例如参数或配置错误），重新拉取列表以移除临时消息。
         try {
           const response = await messagesApi.list(conversation.id, { limit: 50 })
           messages.value = response.items
-          nextMessageCursor.value = response.next_cursor
+          nextMessageCursor.value = response.nextCursor
         } catch {
           // Keep the current view if the reconciliation request also fails.
         }
@@ -406,7 +406,7 @@ export function useChatWorkspace() {
         const target = findAssistantMessage(assistantId)
         if (target) {
           target.status = canceled.status
-          target.completed_at = canceled.completed_at
+          target.completedAt = canceled.completedAt
         } else {
           updateMessage(messages.value, canceled)
         }
@@ -414,7 +414,7 @@ export function useChatWorkspace() {
         const target = findAssistantMessage(assistantId)
         if (target) {
           target.status = 'canceled'
-          target.completed_at = new Date().toISOString()
+          target.completedAt = new Date().toISOString()
         }
       }
     }
@@ -440,11 +440,11 @@ export function useChatWorkspace() {
     isStreaming.value = true
     target.content = ''
     target.status = 'streaming'
-    target.completed_at = null
+    target.completedAt = null
     target.metadata = {
       ...target.metadata,
-      error_code: null,
-      error_message: null,
+      errorCode: null,
+      errorMessage: null,
     }
 
     try {
@@ -461,8 +461,8 @@ export function useChatWorkspace() {
         current.status = 'failed'
         current.metadata = {
           ...current.metadata,
-          error_code: ErrorCode.LLM_UPSTREAM_ERROR,
-          error_message: getErrorMessage(error, 'AI 回复生成失败'),
+          errorCode: ErrorCode.LLM_UPSTREAM_ERROR,
+          errorMessage: getErrorMessage(error, 'AI 回复生成失败'),
         }
       }
       toast.error(getErrorMessage(error, '重试失败'))

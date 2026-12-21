@@ -28,13 +28,13 @@ const renderedAssistantContent = computed(() =>
   isAssistant.value ? renderMarkdown(props.message.content) : '',
 )
 const assistantLabel = computed(
-  () => props.message.metadata.ai_settings_snapshot?.ai_name || props.assistantName || 'Sprig AI',
+  () => props.message.metadata.aiSettingsSnapshot?.aiName || props.assistantName || 'Sprig AI',
 )
 const modelLabel = computed(
-  () => props.message.metadata.llm_config_name || props.message.metadata.model || '',
+  () => props.message.metadata.llmConfigName || props.message.metadata.model || '',
 )
 const messageTime = computed(() =>
-  formatMessageTime(props.message.completed_at ?? props.message.created_at),
+  formatMessageTime(props.message.completedAt ?? props.message.createdAt),
 )
 const canRetry = computed(
   () =>
@@ -42,10 +42,10 @@ const canRetry = computed(
 )
 const statusText = computed(() => {
   if (props.message.status === 'failed') {
-    return props.message.metadata.error_message || '回复生成失败，请稍后重试'
+    return props.message.metadata.errorMessage || '回复生成失败，请稍后重试'
   }
   if (props.message.status === 'interrupted') {
-    return props.message.metadata.error_message || '生成已中断，可以重新尝试'
+    return props.message.metadata.errorMessage || '生成已中断，可以重新尝试'
   }
   if (props.message.status === 'canceled') {
     return '已停止生成'
@@ -107,8 +107,8 @@ async function copyContent(): Promise<void> {
 
       <div v-if="isAssistant && message.status === 'completed'" class="chat-message__footer">
         <span v-if="modelLabel">{{ modelLabel }}</span>
-        <span v-if="message.metadata.usage?.total_tokens">
-          {{ message.metadata.usage.total_tokens }} tokens
+        <span v-if="message.metadata.usage?.totalTokens">
+          {{ message.metadata.usage.totalTokens }} tokens
         </span>
         <NTooltip trigger="hover">
           <template #trigger>

@@ -5,7 +5,7 @@ import { streamSse } from './stream'
 import type { Message, MessageUsage, Paginated } from '@/types/models'
 
 export interface SendMessagePayload {
-  client_message_id: string
+  clientMessageId: string
   content: string
 }
 
@@ -14,21 +14,21 @@ export type MessageStreamEvent =
   | {
       type: 'message.started'
       data: {
-        user_message: Message
-        assistant_message: Message
+        userMessage: Message
+        assistantMessage: Message
       }
     }
   | {
       type: 'message.delta'
       data: {
-        message_id: string
+        messageId: string
         delta: string
       }
     }
   | {
       type: 'message.usage'
       data: MessageUsage & {
-        message_id: string
+        messageId: string
       }
     }
   | {
@@ -71,16 +71,16 @@ async function* mapStreamEvents(
       case 'message.started':
         yield {
           type: 'message.started',
-          data: sse.data as { user_message: Message; assistant_message: Message },
+          data: sse.data as { userMessage: Message; assistantMessage: Message },
         }
         break
       case 'message.delta':
-        yield { type: 'message.delta', data: sse.data as { message_id: string; delta: string } }
+        yield { type: 'message.delta', data: sse.data as { messageId: string; delta: string } }
         break
       case 'message.usage':
         yield {
           type: 'message.usage',
-          data: sse.data as MessageUsage & { message_id: string },
+          data: sse.data as MessageUsage & { messageId: string },
         }
         break
       case 'message.completed':
