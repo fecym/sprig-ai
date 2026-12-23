@@ -4,9 +4,11 @@ import json
 import logging
 import sys
 from datetime import UTC, datetime
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 from typing import Any
 
-from app.core.config import Settings
+from app.core.config import BACKEND_ROOT, Settings
 from app.core.context import get_request_id
 
 _STRUCTURED_FIELDS = ("method", "path", "status_code", "duration_ms", "user_id")
@@ -54,19 +56,44 @@ class ConsoleFormatter(logging.Formatter):
         )
 
 
+def _resolve_log_file_path(settings: Settings) -> Path:
+    """相对路径统一以 backend 目录为基准，避免受启动目录影响。"""
+    path = settings.log_file_path
+    return path if path.is_absolute() else BACKEND_ROOT / path
+
+
 def setup_logging(settings: Settings) -> None:
     root_logger = logging.getLogger()
-    root_logger.handlers.clear()
+    # 重新创建应用时关闭旧 handler，避免文件描述符泄漏或日志重复写入。
+    for existing_handler in root_logger.handlers[:]:
+        root_logger.removeHandler(existing_handler)
+        existing_handler.close()
     root_logger.setLevel(settings.effective_log_level)
 
-    handler = logging.StreamHandler(sys.stdout)
-    handler.addFilter(RequestContextFilter())
+    formatter: logging.Formatter
     if settings.is_local:
-        handler.setFormatter(ConsoleFormatter())
+        formatter = ConsoleFormatter()
     else:
-        handler.setFormatter(JsonFormatter(settings))
+        formatter = JsonFormatter(settings)
 
-    root_logger.addHandler(handler)
+    console_handler = logging.StreamHandler(sys.stdout)
+    console_handler.addFilter(RequestContextFilter())
+    console_handler.setFormatter(formatter)
+    root_logger.addHandler(console_handler)
+
+    if settings.log_to_file:
+        log_path = _resolve_log_file_path(settings)
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        file_handler = RotatingFileHandler(
+            log_path,
+            maxBytes=settings.log_file_max_bytes,
+            backupCount=settings.log_file_backup_count,
+            encoding="utf-8",
+            delay=True,
+        )
+        file_handler.addFilter(RequestContextFilter())
+        file_handler.setFormatter(formatter)
+        root_logger.addHandler(file_handler)
 
     for logger_name in ("uvicorn", "uvicorn.error"):
         uvicorn_logger = logging.getLogger(logger_name)

@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     docs_enabled: bool = True
     api_v1_prefix: str = "/api/v1"
     log_level: str | None = None
+    # 默认只输出控制台；开启后会同时写入按大小切割的文件。
+    log_to_file: bool = False
+    log_file_path: Path = BACKEND_ROOT / "logs" / "app.log"
+    log_file_max_bytes: int = 10 * 1024 * 1024
+    log_file_backup_count: int = 5
     database_url: str = "postgresql+asyncpg://sprig:sprig@localhost:5432/sprig_ai"
     # JWT 签名密钥。本地可用默认值快速启动，生产环境必须通过环境变量覆盖。
     jwt_secret_key: str = "local-development-only-change-before-production"

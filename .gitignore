@@ -31,3 +31,7 @@ coverage/
 # Local data
 *.sqlite
 *.sqlite3
+
+# Logs
+logs/
+*.log
