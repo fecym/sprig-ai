@@ -162,7 +162,7 @@ class UserService:
     async def update(self, payload: UserUpdateRequest, user_id: UUID) -> UserOut:
         data = payload.model_dump(exclude_unset=True)
         if not data:
-            raise AppError(code=ErrorCode.RESOURCE_CONFLICT, message="没有需要更新的字段")
+            raise AppError(code=ErrorCode.INVALID_PARAM, message="没有需要更新的字段")
 
         user = await self.db.get(User, user_id)
         if user is None:

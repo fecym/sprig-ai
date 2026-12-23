@@ -36,8 +36,7 @@ export function useLLMConfigs() {
     isLoading.value = true
     loadError.value = ''
     try {
-      const response = await llmConfigsApi.list()
-      configs.value = response.items
+      configs.value = (await llmConfigsApi.list()) ?? []
     } catch (error) {
       loadError.value = getErrorMessage(error, '加载 LLM 配置失败')
     } finally {

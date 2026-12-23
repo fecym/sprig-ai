@@ -15,8 +15,10 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.14,<2.0",          # 数据库迁移
     "asyncpg>=0.30,<1.0",          # PostgreSQL 异步驱动
+    "cryptography>=51.0.1",
     "fastapi>=0.115,<1.0",         # Web API 框架
     "httpx>=0.28,<1.0",            # 异步 HTTP 客户端（LLM/服务间调用）
+    "openai>=3.76.1",
     "pwdlib[argon2]>=0.4.2",       # Argon2id 密码哈希及其算法实现
     "pydantic-settings>=2.7,<3.0", # 环境变量配置
     "pyjwt>=2.15.1",

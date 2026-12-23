@@ -25,7 +25,7 @@ export interface AuthSession {
 }
 
 export type LLMProtocol =
-  'openai_chat_completions' | 'openai_responses' | 'anthropic_messages' | 'gemini_generate_content'
+  'chat_completions' | 'responses' /*| 'anthropic_messages' | 'gemini_generate_content'*/
 
 export interface LLMDefaultParams {
   temperature: number

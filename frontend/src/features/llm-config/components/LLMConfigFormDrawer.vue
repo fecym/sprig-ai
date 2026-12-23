@@ -36,7 +36,7 @@ const validationError = ref('')
 
 const form = reactive({
   name: '',
-  protocol: 'openai_chat_completions' as LLMProtocol,
+  protocol: 'chat_completions' as LLMProtocol,
   baseUrl: '',
   model: '',
   apiKey: '',
@@ -107,7 +107,7 @@ const apiKeyPlaceholder = computed(() => {
 function syncForm(): void {
   const config = props.config
   form.name = config?.name ?? ''
-  form.protocol = config?.protocol ?? 'openai_chat_completions'
+  form.protocol = config?.protocol ?? 'chat_completions'
   form.baseUrl = config?.baseUrl ?? ''
   form.model = config?.model ?? ''
   form.apiKey = ''

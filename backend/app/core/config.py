@@ -4,6 +4,7 @@ from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -28,6 +29,8 @@ class Settings(BaseSettings):
     # JWT 签名密钥。本地可用默认值快速启动，生产环境必须通过环境变量覆盖。
     jwt_secret_key: str = "local-development-only-change-before-production"
     access_token_expire_days: int = 1
+    # LLM API 密钥加密密钥。留空时允许服务启动，但真正加密/解密 API Key 时会提示配置缺失。
+    llm_api_key_encryption_key: SecretStr = SecretStr("")
 
     model_config = SettingsConfigDict(
         env_file=BACKEND_ROOT / ".env",

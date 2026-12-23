@@ -42,6 +42,7 @@ class ErrorCode(IntEnum):
     QUOTA_EXCEEDED = 10010  # 配额或额度不足
     RATE_LIMITED = 10011  # 请求频率过高
     OPERATION_FAILED = 10012  # 无法归入更具体码的通用操作失败
+    INVALID_PARAM = 10013  # 无效的参数
 
     # 11xxx：认证与权限
     AUTH_INVALID_CREDENTIALS = 11000  # 用户名、手机号或密码错误

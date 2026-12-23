@@ -22,6 +22,7 @@ from app.core.errors import AppError, ErrorCode
 from app.core.security import decode_access_token
 from app.db.session import get_db_session
 from app.models.user import User, UserToken
+from app.services.llm_configs_service import LlmConfigsService
 from app.services.user import UserService
 from app.utils.time import utc_now
 
@@ -126,3 +127,11 @@ async def get_current_user(
 # 后续受保护接口只需要声明 current_user: CurrentUserDep，即可自动完成认证，
 # 同时在 Swagger/OpenAPI 中显示锁形图标和全局 Authorize 配置。
 CurrentUserDep = Annotated[User, Depends(get_current_user)]
+
+
+def get_llm_configs_service(db: DbSession) -> LlmConfigsService:
+    """为每个请求构造 LlmConfigsService。"""
+    return LlmConfigsService(db)
+
+
+LlmConfigsServiceDep = Annotated[LlmConfigsService, Depends(get_llm_configs_service)]
