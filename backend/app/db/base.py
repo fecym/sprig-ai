@@ -9,7 +9,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.db.types import UTCDateTime
-from app.utils.time import utc_now
+from app.utils.date import utc_now
 
 
 class Base(DeclarativeBase):

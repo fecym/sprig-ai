@@ -6,7 +6,7 @@ import jwt
 from pwdlib import PasswordHash
 
 from app.db.session import settings
-from app.utils.time import utc_now
+from app.utils.date import utc_now
 
 password_hash = PasswordHash.recommended()
 ALGORITHM = "HS256"

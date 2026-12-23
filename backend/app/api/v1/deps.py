@@ -24,7 +24,7 @@ from app.db.session import get_db_session
 from app.models.user import User, UserToken
 from app.services.llm_configs_service import LlmConfigsService
 from app.services.user import UserService
-from app.utils.time import utc_now
+from app.utils.date import utc_now
 
 DbSession = Annotated[AsyncSession, Depends(get_db_session)]
 
