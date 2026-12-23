@@ -1,7 +1,6 @@
 """LLM 配置业务逻辑。"""
 
 import logging
-from time import perf_counter
 from uuid import UUID
 
 from pydantic import SecretStr
@@ -11,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import encrypt_api_key, get_api_key_last4
 from app.core.errors import AppError, ErrorCode
-from app.llm.types import LLMMessage, LLMRequest
+from app.llm.types import LLMMessage, LLMRequest, LLMTextDelta
 from app.models import LlmConfigs
 from app.models.llm_configs import TestStatus
 from app.schemas.llm_configs import (
@@ -20,7 +19,7 @@ from app.schemas.llm_configs import (
     UpdateLLMConfigRequest,
 )
 from app.services.llm_runtime_config import create_llm_client
-from app.utils.time import utc_now
+from app.utils.date import utc_now, Stopwatch
 
 logger = logging.getLogger(__name__)
 
@@ -162,18 +161,36 @@ class LlmConfigsService:
     ) -> LLMConfigTestResult:
         """调用模型测试连接，并持久化最近测试状态和时间。"""
         llm_config = await self._get_user_config(llm_config_id, user_id)
-        started_at = perf_counter()
 
         try:
             client = create_llm_client(llm_config)
-            result = await client.complete(
-                LLMRequest(messages=[LLMMessage(role="user", content="Hi")])
-            )
         except AppError:
             # 配置或密钥错误保留原业务码，不要误报成上游服务故障。
             await self._save_test_result(llm_config, success=False)
             raise
+
+        timer = Stopwatch()
+        timer.start()
+        first_token_ms: int | None = None
+        try:
+            content_parts: list[str] = []
+            # stream() 返回 async_generator，必须使用 async for 消费，不能 await。
+            async for event in client.stream(
+                LLMRequest(messages=[LLMMessage(role="user", content="Hi")])
+            ):
+                if isinstance(event, LLMTextDelta):
+                    if first_token_ms is None:
+                        # 中途查看耗时，不停止计时器，后续仍可继续统计完整流耗时。
+                        first_token_ms = timer.elapsed_ms()
+                        logger.debug("LLM 执行中，执行时间 first_token_ms: %s", first_token_ms)
+                    content_parts.append(event.text)
+            result_content = "".join(content_parts)
+        except AppError:
+            timer.elapsed_ms(stop=True)
+            await self._save_test_result(llm_config, success=False)
+            raise
         except Exception as exc:
+            timer.elapsed_ms(stop=True)
             await self._save_test_result(llm_config, success=False)
             logger.exception("LLM 配置测试异常: config_id=%s", llm_config_id)
             raise AppError(
@@ -181,14 +198,15 @@ class LlmConfigsService:
                 message="LLM 连接测试失败，请检查地址、密钥和模型名称",
             ) from exc
 
-        latency_ms = max(0, round((perf_counter() - started_at) * 1000))
-        success = bool(result and result.content and result.content.strip())
+        latency_ms = timer.elapsed_ms(stop=True)
+        success = bool(result_content.strip())
         await self._save_test_result(llm_config, success=success)
         logger.info(
-            "LLM 配置测试完成: config_id=%s success=%s latency_ms=%s",
+            "LLM 配置测试完成: config_id=%s success=%s latency_ms=%s first_token_ms=%s",
             llm_config_id,
             success,
             latency_ms,
+            first_token_ms,
         )
 
         if not success:

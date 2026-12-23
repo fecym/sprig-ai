@@ -77,3 +77,71 @@ async def test_chat_completions_adapter_builds_protocol_payload() -> None:
     assert result.input_tokens == 12
     assert result.output_tokens == 3
     assert result.finish_reason == "stop"
+
+
+class FakeStreamingCompletions:
+    """模拟 OpenAI AsyncStream，验证 chunk 到统一事件的转换。"""
+
+    def __init__(self) -> None:
+        self.payload: dict[str, Any] = {}
+
+    async def create(self, **kwargs: Any) -> Any:
+        self.payload = kwargs
+
+        async def chunks() -> Any:
+            yield {
+                "choices": [
+                    {
+                        "delta": {"content": "你"},
+                        "finish_reason": None,
+                    }
+                ],
+                "usage": None,
+            }
+            yield {
+                "choices": [
+                    {
+                        "delta": {"content": "好"},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": None,
+            }
+            yield {
+                "choices": [],
+                "usage": {
+                    "prompt_tokens": 8,
+                    "completion_tokens": 2,
+                },
+            }
+
+        return chunks()
+
+
+@pytest.mark.asyncio
+async def test_chat_completions_adapter_stream_yields_normalized_events() -> None:
+    """流式调用必须用 async for 消费，并输出文本、用量和完成事件。"""
+    from app.llm.types import LLMCompleted, LLMTextDelta, LLMUsage
+
+    completions = FakeStreamingCompletions()
+    client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+    config = LLMRuntimeConfig(
+        protocol=LLMProtocol.chat_completions,
+        base_url="https://api.example.com/v1",
+        model="test-model",
+        default_params=LLMDefaultParams(),
+    )
+    adapter = ChatCompletionsAdapter(client, config)  # type: ignore[arg-type]
+
+    events = [
+        event
+        async for event in adapter.stream(
+            LLMRequest(messages=[LLMMessage(role="user", content="你好")])
+        )
+    ]
+
+    assert completions.payload["stream"] is True
+    assert events[0] == LLMTextDelta(text="你")
+    assert events[1] == LLMTextDelta(text="好")
+    assert events[2] == LLMUsage(input_tokens=8, output_tokens=2)
+    assert events[3] == LLMCompleted(finish_reason="stop")
