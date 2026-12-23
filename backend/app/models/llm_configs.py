@@ -27,13 +27,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 from app.db.types import UTCDateTime
-
-
-class LLMProtocol(StrEnum):
-    """模型服务接口协议。"""
-
-    chat_completions = "chat_completions"
-    responses = "responses"
+from app.llm.types import LLMProtocol
 
 
 class TestStatus(StrEnum):

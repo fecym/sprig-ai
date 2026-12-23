@@ -3,7 +3,8 @@ from uuid import UUID
 
 from pydantic import Field, SecretStr
 
-from app.models.llm_configs import LLMProtocol, TestStatus
+from app.llm.types import LLMProtocol
+from app.models.llm_configs import TestStatus
 from app.schemas.common import CamelModel
 
 

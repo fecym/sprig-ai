@@ -9,16 +9,17 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.crypto import decrypt_api_key, encrypt_api_key, get_api_key_last4
+from app.core.crypto import encrypt_api_key, get_api_key_last4
 from app.core.errors import AppError, ErrorCode
-from app.llm.client import LLMClient
+from app.llm.types import LLMMessage, LLMRequest
 from app.models import LlmConfigs
-from app.models.llm_configs import LLMProtocol, TestStatus
+from app.models.llm_configs import TestStatus
 from app.schemas.llm_configs import (
     CreateLLMConfigRequest,
     LLMConfigTestResult,
     UpdateLLMConfigRequest,
 )
+from app.services.llm_runtime_config import create_llm_client
 from app.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
@@ -164,12 +165,14 @@ class LlmConfigsService:
         started_at = perf_counter()
 
         try:
-            api_key = self._decrypt_api_key(llm_config.api_key_ciphertext)
-            # 本地模型可能不需要真实 API Key，SDK 仍要求一个非空占位值。
-            result = await LLMClient(llm_config, api_key or "not-required").complete(
-                protocol=LLMProtocol(llm_config.protocol),
-                messages=[{"role": "user", "content": "Hi"}],
+            client = create_llm_client(llm_config)
+            result = await client.complete(
+                LLMRequest(messages=[LLMMessage(role="user", content="Hi")])
             )
+        except AppError:
+            # 配置或密钥错误保留原业务码，不要误报成上游服务故障。
+            await self._save_test_result(llm_config, success=False)
+            raise
         except Exception as exc:
             await self._save_test_result(llm_config, success=False)
             logger.exception("LLM 配置测试异常: config_id=%s", llm_config_id)
@@ -267,13 +270,6 @@ class LlmConfigsService:
             code=ErrorCode.OPERATION_FAILED,
             message=f"{action} LLM 配置失败，请检查配置内容",
         ) from exc
-
-    @staticmethod
-    def _decrypt_api_key(api_key_ciphertext: str | None) -> str | None:
-        """仅用于模型调用，禁止写入响应、日志或快照。"""
-        if api_key_ciphertext is None:
-            return None
-        return decrypt_api_key(api_key_ciphertext)
 
     @staticmethod
     def _encrypt_optional_api_key(
