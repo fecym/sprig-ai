@@ -16,8 +16,8 @@ import type {
 } from './types'
 
 const DATABASE_KEY = 'sprig_ai_mock_database_v1'
-// 快照数据结构变更后递增版本，旧浏览器缓存会自动回退到新的种子数据。
-const DATABASE_VERSION = 4
+// 会话状态和软删除字段属于结构变更；递增版本后旧浏览器缓存会自动回退到新种子数据。
+const DATABASE_VERSION = 5
 const DEMO_USER_ID = 'user_demo'
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -123,6 +123,9 @@ function createSeedConversations(): MockConversationRecord[] {
       id: 'conv_product',
       userId: DEMO_USER_ID,
       title: 'AI 助手产品定位',
+      status: 'active',
+      deletedAt: null,
+      archivedAt: null,
       llmConfigId: 'llm_deepseek',
       lastMessageAt: isoAt(-12 * MINUTE),
       createdAt: isoAt(-5 * DAY),
@@ -132,6 +135,9 @@ function createSeedConversations(): MockConversationRecord[] {
       id: 'conv_hangzhou',
       userId: DEMO_USER_ID,
       title: '周末杭州两日游',
+      status: 'active',
+      deletedAt: null,
+      archivedAt: null,
       llmConfigId: 'llm_claude',
       lastMessageAt: isoAt(-26 * HOUR),
       createdAt: isoAt(-3 * DAY),
@@ -141,6 +147,9 @@ function createSeedConversations(): MockConversationRecord[] {
       id: 'conv_vue',
       userId: DEMO_USER_ID,
       title: 'Vue 3 状态管理边界',
+      status: 'active',
+      deletedAt: null,
+      archivedAt: null,
       llmConfigId: 'llm_ollama',
       lastMessageAt: isoAt(-3 * DAY),
       createdAt: isoAt(-4 * DAY),

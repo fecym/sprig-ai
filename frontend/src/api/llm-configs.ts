@@ -1,10 +1,11 @@
-import type { LLMConfig, LLMConfigInput, LLMConfigTestResult, Paginated } from '@/types/models'
+import type { LLMConfig, LLMConfigInput, LLMConfigTestResult } from '@/types/models'
 
 import { request, requestData } from './http'
 
 export const llmConfigsApi = {
-  list(): Promise<Paginated<LLMConfig>> {
-    return requestData<Paginated<LLMConfig>>('llm-configs')
+  /** 后端一次性返回当前用户的完整 LLM 配置数组，不使用分页包装。 */
+  list(): Promise<LLMConfig[]> {
+    return requestData<LLMConfig[]>('llm-configs')
   },
 
   create(payload: LLMConfigInput): Promise<LLMConfig> {

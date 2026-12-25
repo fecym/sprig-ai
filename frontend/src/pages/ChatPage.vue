@@ -19,6 +19,8 @@ const sessionStore = useSessionStore()
 
 const {
   conversations,
+  conversationTotal,
+  hasMoreConversations,
   activeConversation,
   messages,
   nextMessageCursor,
@@ -26,6 +28,7 @@ const {
   personaTemplates,
   aiSettings,
   isInitializing,
+  isLoadingMoreConversations,
   isLoadingConversation,
   isLoadingMore,
   isSavingAISettings,
@@ -33,10 +36,12 @@ const {
   activeAssistantMessageId,
   loadError,
   activeLLMConfig,
+  selectedLLMConfigId,
   hasAvailableModel,
   initialize,
   selectConversation,
-  createConversation,
+  startNewConversation,
+  loadMoreConversations,
   renameConversation,
   deleteConversation,
   setConversationLLMConfig,
@@ -50,7 +55,6 @@ const {
 
 const aiDrawerOpen = ref(false)
 const mobileSidebarOpen = ref(false)
-const isCreatingConversation = ref(false)
 
 const userInitial = computed(() => {
   const user = sessionStore.currentUser
@@ -60,6 +64,10 @@ const userInitial = computed(() => {
 const assistantName = computed(() => aiSettings.value?.aiName || '小语')
 
 const activePersonaName = computed(() => {
+  // 草稿态还没有 conversation_ai_settings，使用系统默认模板名称作为欢迎页展示。
+  if (!aiSettings.value) {
+    return personaTemplates.value.find((template) => template.isDefault)?.name ?? '默认模板'
+  }
   const key = aiSettings.value?.personaKey
   return personaTemplates.value.find((template) => template.key === key)?.name ?? '默认模板'
 })
@@ -71,23 +79,16 @@ const modelOptions = computed(() =>
   })),
 )
 
-const selectedModelId = computed(() =>
-  hasAvailableModel.value ? (activeConversation.value?.llmConfigId ?? null) : null,
-)
+const selectedModelId = computed(() => (hasAvailableModel.value ? selectedLLMConfigId.value : null))
 
 const modelLabel = computed(() => {
   const config = activeLLMConfig.value
   return config ? `${config.name} · ${config.model}` : null
 })
 
-async function handleCreateConversation(): Promise<void> {
-  isCreatingConversation.value = true
+function handleCreateConversation(): void {
   mobileSidebarOpen.value = false
-  try {
-    await createConversation()
-  } finally {
-    isCreatingConversation.value = false
-  }
+  void startNewConversation()
 }
 
 function handleSelectConversation(conversationId: string): void {
@@ -149,11 +150,15 @@ async function goToLLMConfig(): Promise<void> {
       <ConversationSidebar
         :conversations="conversations"
         :active-conversation-id="activeConversation?.id ?? null"
+        :total="conversationTotal"
         :loading="isInitializing"
+        :loading-more="isLoadingMoreConversations"
+        :has-more="hasMoreConversations"
         @select="handleSelectConversation"
         @create="handleCreateConversation"
         @rename="handleRenameConversation"
         @delete="handleDeleteConversation"
+        @load-more="loadMoreConversations"
       />
     </aside>
 
@@ -166,12 +171,16 @@ async function goToLLMConfig(): Promise<void> {
         <ConversationSidebar
           :conversations="conversations"
           :active-conversation-id="activeConversation?.id ?? null"
+          :total="conversationTotal"
           :loading="isInitializing"
+          :loading-more="isLoadingMoreConversations"
+          :has-more="hasMoreConversations"
           show-close
           @select="handleSelectConversation"
           @create="handleCreateConversation"
           @rename="handleRenameConversation"
           @delete="handleDeleteConversation"
+          @load-more="loadMoreConversations"
           @close="mobileSidebarOpen = false"
         />
       </div>
@@ -190,7 +199,8 @@ async function goToLLMConfig(): Promise<void> {
         <NButton type="primary" secondary @click="initialize">重新加载</NButton>
       </div>
 
-      <template v-else-if="activeConversation">
+      <!-- 无会话时也复用同一套聊天框架：右侧直接显示草稿欢迎页和输入框。 -->
+      <template v-else>
         <header class="chat-header">
           <div class="chat-header__title-wrap">
             <NButton
@@ -206,8 +216,8 @@ async function goToLLMConfig(): Promise<void> {
             </NButton>
 
             <div class="chat-header__title-copy">
-              <h1 class="chat-header__title" :title="activeConversation.title">
-                {{ activeConversation.title }}
+              <h1 class="chat-header__title" :title="activeConversation?.title || '新会话'">
+                {{ activeConversation?.title || '新会话' }}
               </h1>
               <p class="chat-header__subtitle">
                 {{ activeLLMConfig?.model || '尚未选择模型' }}
@@ -226,7 +236,13 @@ async function goToLLMConfig(): Promise<void> {
               placeholder="选择模型"
               @update:value="handleModelChange"
             />
-            <NButton secondary size="small" @click="aiDrawerOpen = true">
+            <NButton
+              secondary
+              size="small"
+              :disabled="!activeConversation"
+              :title="activeConversation ? '' : '发送第一条消息后可调整 AI 设置'"
+              @click="aiDrawerOpen = true"
+            >
               <template #icon>
                 <SlidersHorizontal :size="15" />
               </template>
@@ -238,7 +254,13 @@ async function goToLLMConfig(): Promise<void> {
         <div v-if="!hasAvailableModel" class="chat-model-warning">
           <NAlert type="warning" :show-icon="false">
             <div class="flex items-center justify-between gap-3">
-              <span>当前会话没有可用的 LLM 配置，配置模型后才能继续发送消息。</span>
+              <span>
+                {{
+                  activeConversation
+                    ? '当前会话没有可用的 LLM 配置，配置模型后才能继续发送消息。'
+                    : '当前没有可用的 LLM 配置，配置模型后才能开始对话。'
+                }}
+              </span>
               <NButton size="tiny" secondary type="warning" @click="goToLLMConfig">
                 去配置模型
               </NButton>
@@ -247,7 +269,7 @@ async function goToLLMConfig(): Promise<void> {
         </div>
 
         <div class="chat-main__body">
-          <div v-if="loadError" class="chat-state chat-state--inline">
+          <div v-if="activeConversation && loadError" class="chat-state chat-state--inline">
             <span class="chat-state__icon"><CircleAlert :size="22" /></span>
             <h2>会话消息加载失败</h2>
             <p>{{ loadError }}</p>
@@ -269,14 +291,13 @@ async function goToLLMConfig(): Promise<void> {
             @load-more="loadMoreMessages"
           />
 
-          <div v-else-if="isLoadingConversation" class="chat-state">
+          <div v-else-if="activeConversation && isLoadingConversation" class="chat-state">
             <NSpin size="small" />
             <p>正在加载消息…</p>
           </div>
 
           <ChatEmptyState
             v-else
-            :has-conversation="true"
             :assistant-name="assistantName"
             :persona-name="activePersonaName"
             @select-prompt="handleQuickPrompt"
@@ -291,14 +312,6 @@ async function goToLLMConfig(): Promise<void> {
           @stop="stopGeneration"
         />
       </template>
-
-      <div v-else class="chat-main__body">
-        <ChatEmptyState
-          :has-conversation="false"
-          :is-creating="isCreatingConversation"
-          @start="handleCreateConversation"
-        />
-      </div>
     </main>
 
     <AISettingsDrawer

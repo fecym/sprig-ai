@@ -19,11 +19,17 @@ const props = withDefaults(
   defineProps<{
     conversations: Conversation[]
     activeConversationId: string | null
+    total?: number
     loading?: boolean
+    loadingMore?: boolean
+    hasMore?: boolean
     showClose?: boolean
   }>(),
   {
+    total: 0,
     loading: false,
+    loadingMore: false,
+    hasMore: false,
     showClose: false,
   },
 )
@@ -33,6 +39,7 @@ const emit = defineEmits<{
   create: []
   rename: [conversationId: string, title: string]
   delete: [conversationId: string]
+  loadMore: []
   close: []
 }>()
 
@@ -71,7 +78,8 @@ const groups = computed<ConversationGroup[]>(() => {
   ]
 
   for (const conversation of props.conversations) {
-    const timestamp = new Date(conversation.lastMessageAt).getTime()
+    // 正常情况下会话由首条消息创建，lastMessageAt 一定有值；兜底使用 createdAt。
+    const timestamp = new Date(conversation.lastMessageAt ?? conversation.createdAt).getTime()
     if (timestamp >= startOfToday) {
       buckets[0].items.push(conversation)
     } else if (timestamp >= sevenDaysAgo) {
@@ -86,14 +94,14 @@ const groups = computed<ConversationGroup[]>(() => {
 
 function openRename(conversation: Conversation): void {
   renameTargetId.value = conversation.id
-  renameTitle.value = conversation.title
+  renameTitle.value = conversation.title ?? ''
   renameVisible.value = true
 }
 
 function confirmDelete(conversation: Conversation): void {
   dialog.warning({
     title: '删除会话',
-    content: `确定删除「${conversation.title}」吗？该会话下的全部消息和 AI 设置将无法恢复。`,
+    content: `确定删除「${conversation.title || '新会话'}」吗？删除后会话会从列表中隐藏，消息、配置和快照保留在系统中，当前版本不提供恢复入口。`,
     positiveText: '删除',
     negativeText: '取消',
     onPositiveClick: () => {
@@ -119,6 +127,18 @@ function submitRename(): void {
   emit('rename', id, title)
   renameVisible.value = false
 }
+
+/** 侧栏滚动到接近底部时触发下一页加载；loadingMore 防止连续滚动重复发请求。 */
+function handleScroll(event: Event): void {
+  const target = event.currentTarget as HTMLElement | null
+  if (!target || !props.hasMore || props.loadingMore) {
+    return
+  }
+  const distanceToBottom = target.scrollHeight - target.scrollTop - target.clientHeight
+  if (distanceToBottom <= 120) {
+    emit('loadMore')
+  }
+}
 </script>
 
 <template>
@@ -126,7 +146,10 @@ function submitRename(): void {
     <header class="conversation-sidebar__header">
       <div>
         <p class="conversation-sidebar__eyebrow">CONVERSATIONS</p>
-        <h2 class="conversation-sidebar__title">会话</h2>
+        <h2 class="conversation-sidebar__title">
+          会话
+          <span v-if="total > 0" class="conversation-sidebar__total">{{ total }}</span>
+        </h2>
       </div>
 
       <div class="flex items-center gap-2">
@@ -157,7 +180,7 @@ function submitRename(): void {
       </div>
     </header>
 
-    <div class="conversation-sidebar__body">
+    <div class="conversation-sidebar__body" @scroll.passive="handleScroll">
       <div v-if="loading" class="conversation-sidebar__loading">
         <NSpin size="small" />
         <span>正在加载会话…</span>
@@ -168,12 +191,12 @@ function submitRename(): void {
           <MessageSquare :size="22" />
         </span>
         <p>还没有会话</p>
-        <span>创建一个新会话，开始你的第一段对话。</span>
+        <span>直接输入第一条消息，后端会自动创建会话和生成记录。</span>
         <NButton size="small" type="primary" secondary @click="emit('create')">
           <template #icon>
             <Plus :size="15" />
           </template>
-          新建会话
+          开始新对话
         </NButton>
       </div>
 
@@ -195,12 +218,12 @@ function submitRename(): void {
                 class="conversation-item__main"
                 @click="emit('select', conversation.id)"
               >
-                <span class="conversation-item__title">{{ conversation.title }}</span>
+                <span class="conversation-item__title">{{ conversation.title || '新会话' }}</span>
                 <span class="conversation-item__preview">
                   {{ conversation.lastMessagePreview || '还没有消息' }}
                 </span>
                 <span class="conversation-item__meta">
-                  {{ formatConversationTime(conversation.lastMessageAt) }}
+                  {{ formatConversationTime(conversation.lastMessageAt ?? conversation.createdAt) }}
                   <template v-if="conversation.llmConfigName">
                     · {{ conversation.llmConfigName }}
                   </template>
@@ -226,6 +249,15 @@ function submitRename(): void {
             </div>
           </div>
         </section>
+      </div>
+
+      <div v-if="!loading && conversations.length > 0" class="conversation-sidebar__more">
+        <NSpin v-if="loadingMore" size="small" />
+        <span>
+          {{
+            loadingMore ? '正在加载更多会话…' : hasMore ? '继续向下滚动加载更多' : '已加载全部会话'
+          }}
+        </span>
       </div>
     </div>
 
@@ -289,11 +321,37 @@ function submitRename(): void {
   letter-spacing: -0.02em;
 }
 
+.conversation-sidebar__total {
+  display: inline-flex;
+  min-width: 21px;
+  height: 21px;
+  align-items: center;
+  justify-content: center;
+  margin-left: 5px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-brand-soft, #e5f2eb);
+  color: var(--color-brand-primary, #2f7d5b);
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: 0.1em;
+}
+
 .conversation-sidebar__body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: 4px 10px 18px;
+}
+
+.conversation-sidebar__more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 16px 8px 4px;
+  color: var(--color-text-muted, #8a978f);
+  font-size: 11px;
 }
 
 .conversation-sidebar__loading,

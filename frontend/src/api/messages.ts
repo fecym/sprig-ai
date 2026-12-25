@@ -2,11 +2,22 @@ import { getAuthBridge } from './auth-bridge'
 import { ErrorCode, isAuthSessionErrorCode } from './error-codes'
 import { ApiError, requestData, type ApiResponse } from './http'
 import { streamSse } from './stream'
-import type { Message, MessageSnapshot, MessageUsage, Paginated } from '@/types/models'
+import type {
+  Conversation,
+  Message,
+  MessageSnapshot,
+  MessageUsage,
+  Paginated,
+} from '@/types/models'
 
 export interface SendMessagePayload {
   clientMessageId: string
   content: string
+}
+
+export interface StartConversationStreamPayload extends SendMessagePayload {
+  /** 草稿态下用户选择的模型；为空时由后端选择当前用户的默认启用配置。 */
+  llmConfigId?: string | null
 }
 
 /** 前端聊天状态机消费的标准化 SSE 事件。 */
@@ -14,6 +25,8 @@ export type MessageStreamEvent =
   | {
       type: 'message.started'
       data: {
+        /** 新会话首条消息由后端在一个事务中创建后，通过该字段回传完整会话信息。 */
+        conversation?: Conversation
         userMessage: Message
         assistantMessage: Message
       }
@@ -71,7 +84,11 @@ async function* mapStreamEvents(
       case 'message.started':
         yield {
           type: 'message.started',
-          data: sse.data as { userMessage: Message; assistantMessage: Message },
+          data: sse.data as {
+            conversation?: Conversation
+            userMessage: Message
+            assistantMessage: Message
+          },
         }
         break
       case 'message.delta':
@@ -129,6 +146,23 @@ export const messagesApi = {
     signal?: AbortSignal,
   ): AsyncGenerator<MessageStreamEvent> {
     return mapStreamEvents(`conversations/${encodeURIComponent(conversationId)}/messages`, {
+      method: 'POST',
+      json: payload,
+      signal,
+    })
+  },
+
+  /**
+   * 草稿态发送第一条消息。
+   *
+   * 后端收到该请求后会在同一个短事务中创建会话、默认人格配置、用户消息、
+   * 助手占位消息和快照，然后在事务提交后开始流式生成。
+   */
+  startConversationStream(
+    payload: StartConversationStreamPayload,
+    signal?: AbortSignal,
+  ): AsyncGenerator<MessageStreamEvent> {
+    return mapStreamEvents('chat/stream', {
       method: 'POST',
       json: payload,
       signal,

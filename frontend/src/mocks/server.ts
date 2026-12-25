@@ -167,6 +167,9 @@ function serializeConversation(
   return {
     id: conversation.id,
     title: conversation.title,
+    status: conversation.status,
+    deletedAt: conversation.deletedAt,
+    archivedAt: conversation.archivedAt,
     llmConfigId: conversation.llmConfigId,
     llmConfigName: config?.name ?? null,
     lastMessagePreview: preview,
@@ -307,7 +310,11 @@ function getConversationForUser(
   conversationId: string,
 ): MockConversationRecord {
   const conversation = database.conversations.find(
-    (item) => item.id === conversationId && item.userId === user.id,
+    (item) =>
+      item.id === conversationId &&
+      item.userId === user.id &&
+      item.status !== 'deleted' &&
+      item.deletedAt === null,
   )
   if (!conversation) {
     throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, '会话不存在')
@@ -437,6 +444,112 @@ function splitIntoChunks(text: string, size: number): string[] {
     chunks.push(characters.slice(index, index + size).join(''))
   }
   return chunks
+}
+
+/**
+ * 清洗标题候选文本。
+ *
+ * 第一阶段不调用额外的 LLM 来生成标题，只做确定性处理：
+ * 去换行、去首尾引号和标点、限制长度；过长时优先保留第一个语义分句，
+ * 避免直接把完整长句截成半句话。
+ */
+function sanitizeTitleCandidate(value: string): string | null {
+  let title = value
+    .replace(/\r?\n/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^(标题|主题)[:：]\s*/, '')
+    .replace(/^(先给结论|结论|答案是)[:：]\s*/, '')
+    .trim()
+
+  title = title.replace(/^[「『“"'‘]+/, '').replace(/[」』”"'’]+$/, '')
+  title = title.replace(/^[,，。.!！?？;；:：、]+|[,，。.!！?？;；:：、]+$/g, '').trim()
+  if (!title) {
+    return null
+  }
+
+  const firstChars = Array.from(title)
+  if (firstChars.length > 30) {
+    const firstClause = title.split(/[，,；;：:]/)[0]?.trim() ?? ''
+    if (firstClause && Array.from(firstClause).length >= 6) {
+      title = firstClause
+    }
+  }
+
+  const normalizedChars = Array.from(title)
+  if (normalizedChars.length > 30) {
+    title = normalizedChars.slice(0, 30).join('')
+  }
+  title = title.replace(/^[,，。.!！?？;；:：、]+|[,，。.!！?？;；:：、]+$/g, '').trim()
+  return Array.from(title).length >= 2 ? title : null
+}
+
+/** 判断一行是否只是对话式开场白；这类行通常不能代表会话主题，应继续寻找正文。 */
+function isConversationalOpener(line: string): boolean {
+  const normalized = line.replace(/[*_`~]/g, '').trim()
+  return (
+    /^(当然可以|好的|没问题|可以的?|可以|当然|建议如下)(?:[，,。.!！?？]|$)/.test(normalized) ||
+    /^(建议如下|先给结论|结论|答案是)[:：]?\s*$/.test(normalized) ||
+    /^.{0,12}[，,](?:我们|先|来|一起)/.test(normalized) ||
+    /^来[，,]/.test(normalized)
+  )
+}
+
+/**
+ * 从第一条助手回复中提取自动标题。
+ *
+ * 优先使用 Markdown 标题；没有标题时跳过代码块，取第一段有效正文的第一句话。
+ * 用户已经手动修改标题时，调用方会通过 `!conversation.title` 跳过本函数，
+ * 因此自动提取不会覆盖用户标题。
+ */
+function deriveConversationTitleFromAssistantContent(content: string): string | null {
+  const normalized = content.replace(/\r\n?/g, '\n').trim()
+  if (!normalized) {
+    return null
+  }
+
+  const lines = normalized.split('\n')
+  for (const line of lines.slice(0, 10)) {
+    const headingMatch = line.match(/^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/)
+    if (headingMatch) {
+      const title = sanitizeTitleCandidate(headingMatch[1])
+      if (title) {
+        return title
+      }
+    }
+  }
+
+  // 只有代码块而没有说明文字时无法形成有意义标题，保持 title=NULL。
+  const withoutCodeBlocks = normalized.replace(/```[\s\S]*?```/g, '\n')
+  const genericOpeners = new Set(['当然可以', '好的', '没问题', '可以', '当然', '这是一个好问题'])
+
+  for (const rawLine of withoutCodeBlocks.split('\n')) {
+    let line = rawLine.trim()
+    if (!line || /^```/.test(line) || /^([-*_]\s*){3,}$/.test(line)) {
+      continue
+    }
+
+    line = line
+      .replace(/^>\s*/, '')
+      .replace(/^[-*+]\s+/, '')
+      .replace(/^\d+[.)、]\s*/, '')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/[*_`~]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (!line) {
+      continue
+    }
+
+    const firstSentence = line.split(/[。！？!?]/)[0]?.trim() || line
+    const withoutOpener = firstSentence.replace(/^(当然可以|好的|没问题|可以)[，,：:]\s*/, '')
+    const candidate = sanitizeTitleCandidate(withoutOpener)
+    if (!candidate || genericOpeners.has(candidate) || isConversationalOpener(firstSentence)) {
+      continue
+    }
+    return candidate
+  }
+
+  return null
 }
 
 /**
@@ -588,6 +701,7 @@ function buildMessageStreamResponse(
   replyText: string,
   requestId: string,
   signal?: AbortSignal,
+  conversation?: Conversation,
 ): Response {
   let aborted = false
   let closed = false
@@ -634,6 +748,8 @@ function buildMessageStreamResponse(
           }
 
           send('message.started', {
+            // 草稿态首条消息发送时，前端还不知道会话 ID，需要通过该事件一并回传。
+            conversation: conversation,
             userMessage: userMessage,
             assistantMessage: assistantMessage,
           })
@@ -699,6 +815,17 @@ function buildMessageStreamResponse(
             ...latestMessage.metadata,
             usage,
             finishReason: 'stop',
+          }
+          // 第一阶段不额外调用 LLM 生成标题：在助手回复完成事务中直接取回复内容做确定性提取。
+          const conversationRecord = database.conversations.find(
+            (item) => item.id === latestMessage.conversationId,
+          )
+          if (conversationRecord && !conversationRecord.title) {
+            const autoTitle = deriveConversationTitleFromAssistantContent(accumulated)
+            if (autoTitle) {
+              conversationRecord.title = autoTitle
+              conversationRecord.updatedAt = nowIso()
+            }
           }
           // 先补全快照再保存并发送 completed 事件，前端收到完成事件后立即查看也不会读到空 token。
           finishMessageSnapshot(database, assistantMessage.id, {
@@ -788,12 +915,20 @@ function prepareMessageStream(
   }
   // 模拟后端在真正调用模型前固化本轮配置：之后用户修改 LLM 或 AI 设置，不会回写这条快照。
   upsertMessageSnapshot(database, assistantMessage.id, config, settings)
+  assistantMessage.status = 'streaming'
   assistantMessage.completedAt = null
   conversation.lastMessageAt = now
   conversation.updatedAt = now
   saveMockDatabase(database)
 
-  return buildMessageStreamResponse(userMessage, assistantMessage, replyText, requestId, signal)
+  return buildMessageStreamResponse(
+    userMessage,
+    assistantMessage,
+    replyText,
+    requestId,
+    signal,
+    serializeConversation(conversation, database),
+  )
 }
 
 /** 登录、注册、退出等认证接口的 Mock 实现。 */
@@ -906,7 +1041,7 @@ async function handleLLMConfigRoute(
     const items = database.llmConfigs
       .filter((item) => item.userId === user.id)
       .map(toPublicLLMConfig)
-    return successResponse({ items, nextCursor: null }, requestId)
+    return successResponse(items, requestId)
   }
 
   if (segments.length === 1 && method === 'POST') {
@@ -1002,6 +1137,7 @@ async function handleConversationRoute(
   segments: string[],
   method: string,
   init: RequestInit | undefined,
+  url: URL,
   database: MockDatabase,
   requestId: string,
 ): Promise<Response | null> {
@@ -1013,47 +1149,23 @@ async function handleConversationRoute(
 
   if (segments.length === 1) {
     if (method === 'GET') {
-      const items = database.conversations
-        .filter((item) => item.userId === user.id)
+      const page = Math.max(Number(url.searchParams.get('page')) || 1, 1)
+      const size = Math.min(Math.max(Number(url.searchParams.get('size')) || 10, 1), 100)
+      const allConversations = database.conversations
+        // 软删除会话不进入正常列表；数据仍保留在 Mock 数据库，便于后续恢复能力扩展。
+        .filter(
+          (item) => item.userId === user.id && item.status !== 'deleted' && item.deletedAt === null,
+        )
         .sort(
           (left, right) =>
-            new Date(right.lastMessageAt).getTime() - new Date(left.lastMessageAt).getTime(),
+            new Date(right.lastMessageAt ?? right.createdAt).getTime() -
+            new Date(left.lastMessageAt ?? left.createdAt).getTime(),
         )
+      const start = (page - 1) * size
+      const list = allConversations
+        .slice(start, start + size)
         .map((item) => serializeConversation(item, database))
-      return successResponse({ items, nextCursor: null }, requestId)
-    }
-
-    if (method === 'POST') {
-      const body = parseBody<{ llmConfigId?: string | null }>(init)
-      let selectedConfig: MockLLMConfigRecord | undefined
-      if (body.llmConfigId) {
-        selectedConfig = database.llmConfigs.find(
-          (item) => item.id === body.llmConfigId && item.userId === user.id && item.enabled,
-        )
-        if (!selectedConfig) {
-          throw new MockHttpError(422, ErrorCode.LLM_CONFIG_INVALID, '所选 LLM 配置不可用')
-        }
-      } else {
-        selectedConfig =
-          database.llmConfigs.find(
-            (item) => item.userId === user.id && item.isDefault && item.enabled,
-          ) ?? database.llmConfigs.find((item) => item.userId === user.id && item.enabled)
-      }
-
-      const now = nowIso()
-      const conversation: MockConversationRecord = {
-        id: nextId('conv'),
-        userId: user.id,
-        title: '新会话',
-        llmConfigId: selectedConfig?.id ?? null,
-        lastMessageAt: now,
-        createdAt: now,
-        updatedAt: now,
-      }
-      database.conversations.push(conversation)
-      database.aiSettings.push(createDefaultAISettings(conversation.id, database))
-      saveMockDatabase(database)
-      return successResponse(serializeConversation(conversation, database), requestId, 201)
+      return successResponse({ total: allConversations.length, list: list }, requestId)
     }
   }
 
@@ -1091,19 +1203,12 @@ async function handleConversationRoute(
   if (segments.length === 2 && method === 'DELETE') {
     const id = decodeURIComponent(segments[1])
     const conversation = getConversationForUser(database, user, id)
-    const messageIds = new Set(
-      database.messages
-        .filter((item) => item.conversationId === conversation.id)
-        .map((item) => item.id),
-    )
-    // message_snapshots 按设计不冗余 conversation_id，因此要先通过本会话消息收集 messageId，
-    // 再删除这些消息对应的快照，模拟数据库 message_id -> messages.id 的 ON DELETE CASCADE。
-    database.messageSnapshots = database.messageSnapshots.filter(
-      (item) => !messageIds.has(item.messageId),
-    )
-    database.messages = database.messages.filter((item) => item.conversationId !== id)
-    database.aiSettings = database.aiSettings.filter((item) => item.conversationId !== id)
-    database.conversations = database.conversations.filter((item) => item.id !== conversation.id)
+    const now = nowIso()
+    // 会话包含消息、配置和快照等多类数据，第一阶段采用软删除，不做物理删除。
+    // 正常列表和详情查询会过滤 status=deleted，底层数据继续保留以支持审计和后续恢复。
+    conversation.status = 'deleted'
+    conversation.deletedAt = now
+    conversation.updatedAt = now
     saveMockDatabase(database)
     return successResponse(null, requestId)
   }
@@ -1204,7 +1309,11 @@ async function handleSnapshotListRoute(
 
     // 只能返回当前用户自己会话下的快照，避免列表接口形成跨用户数据泄露。
     const conversation = database.conversations.find(
-      (item) => item.id === message.conversationId && item.userId === user.id,
+      (item) =>
+        item.id === message.conversationId &&
+        item.userId === user.id &&
+        item.status !== 'deleted' &&
+        item.deletedAt === null,
     )
     if (!conversation) {
       continue
@@ -1232,6 +1341,170 @@ async function handleSnapshotListRoute(
   const items = rows.slice(start, start + limit)
   const nextCursor = start + limit < rows.length ? String(start + limit) : null
   return successResponse({ items: items, nextCursor: nextCursor }, requestId)
+}
+
+interface MockMessageSendBody {
+  content?: string
+  clientMessageId?: string
+  llmConfigId?: string | null
+}
+
+/**
+ * 校验发送消息的公共参数。
+ *
+ * 新会话首条消息和已有会话消息共用同一套内容校验，避免两个接口出现规则不一致。
+ */
+function parseMessageSendBody(init: RequestInit | undefined): {
+  content: string
+  clientMessageId: string
+  llmConfigId?: string | null
+} {
+  const body = parseBody<MockMessageSendBody>(init)
+  const content = body.content?.trim() ?? ''
+  if (!content) {
+    throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '消息内容不能为空')
+  }
+  if (content.length > 20_000) {
+    throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '单条消息不能超过 20,000 个字符')
+  }
+  if (!body.clientMessageId?.trim()) {
+    throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '缺少客户端消息 ID')
+  }
+  return {
+    content: content,
+    clientMessageId: body.clientMessageId.trim(),
+    llmConfigId: body.llmConfigId,
+  }
+}
+
+/**
+ * DeepSeek 式草稿态首条消息发送。
+ *
+ * 请求进入后先完成所有会失败的前置校验，再一次性创建会话、会话人格配置、
+ * 用户消息、助手占位消息和生成快照。模拟真实后端时，这一组写入会放在同一个短事务里；
+ * LLM 调用不在事务内执行，而是在这些记录提交后再开始 SSE 流式生成。
+ */
+async function handleChatStreamRoute(
+  segments: string[],
+  method: string,
+  init: RequestInit | undefined,
+  database: MockDatabase,
+  requestId: string,
+  signal: AbortSignal | null | undefined,
+): Promise<Response | null> {
+  if (
+    segments.length !== 2 ||
+    segments[0] !== 'chat' ||
+    segments[1] !== 'stream' ||
+    method !== 'POST'
+  ) {
+    return null
+  }
+
+  const user = requireAuth(database, init)
+  const payload = parseMessageSendBody(init)
+
+  // 第一条消息发送时还没有 conversationId，因此按当前用户已有消息的 clientMessageId 做幂等检查。
+  const duplicated = database.messages.some(
+    (message) =>
+      message.clientMessageId === payload.clientMessageId &&
+      database.conversations.some(
+        (conversation) =>
+          conversation.id === message.conversationId && conversation.userId === user.id,
+      ),
+  )
+  if (duplicated) {
+    throw new MockHttpError(409, ErrorCode.IDEMPOTENCY_CONFLICT, '该消息已经发送，请勿重复提交')
+  }
+
+  let config: MockLLMConfigRecord | undefined
+  if (payload.llmConfigId) {
+    config = database.llmConfigs.find(
+      (item) => item.id === payload.llmConfigId && item.userId === user.id && item.enabled === true,
+    )
+    if (!config) {
+      throw new MockHttpError(422, ErrorCode.LLM_CONFIG_INVALID, '所选 LLM 配置不可用')
+    }
+  } else {
+    config =
+      database.llmConfigs.find(
+        (item) => item.userId === user.id && item.isDefault && item.enabled,
+      ) ?? database.llmConfigs.find((item) => item.userId === user.id && item.enabled)
+  }
+  if (!config) {
+    throw new MockHttpError(
+      422,
+      ErrorCode.LLM_CONFIG_INVALID,
+      '当前没有可用的 LLM 配置，请先完成模型配置',
+    )
+  }
+
+  const defaultTemplate =
+    database.personaTemplates.find((item) => item.isDefault) ?? database.personaTemplates[0]
+  if (!defaultTemplate) {
+    throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '系统默认性格模板不存在')
+  }
+
+  const now = nowIso()
+  const conversation: MockConversationRecord = {
+    id: nextId('conv'),
+    userId: user.id,
+    // 新建会话不写占位标题；第一条助手回复成功后由后端从回复内容提取。
+    title: null,
+    status: 'active',
+    deletedAt: null,
+    archivedAt: null,
+    llmConfigId: config.id,
+    lastMessageAt: now,
+    createdAt: now,
+    updatedAt: now,
+  }
+  const settings = createDefaultAISettings(conversation.id, database)
+  const userMessage: Message = {
+    id: nextId('msg'),
+    conversationId: conversation.id,
+    seq: 1,
+    role: 'user',
+    content: payload.content,
+    status: 'completed',
+    replyToId: null,
+    clientMessageId: payload.clientMessageId,
+    metadata: {},
+    createdAt: now,
+    completedAt: now,
+  }
+  const assistantMessage: Message = {
+    id: nextId('msg'),
+    conversationId: conversation.id,
+    seq: 2,
+    role: 'assistant',
+    content: '',
+    status: 'pending',
+    replyToId: userMessage.id,
+    clientMessageId: null,
+    metadata: {},
+    createdAt: now,
+    completedAt: null,
+  }
+
+  // Mock 用一次 saveMockDatabase 模拟初始短事务：任意前置校验失败都不会进入这里。
+  database.conversations.push(conversation)
+  database.aiSettings.push(settings)
+  database.messages.push(userMessage, assistantMessage)
+  upsertMessageSnapshot(database, assistantMessage.id, config, settings)
+  cancelledMessageIds.delete(assistantMessage.id)
+  saveMockDatabase(database)
+
+  return prepareMessageStream(
+    database,
+    conversation,
+    user,
+    userMessage,
+    assistantMessage,
+    payload.content,
+    requestId,
+    signal ?? undefined,
+  )
 }
 
 /** 消息历史、发送、停止和重试；发送与重试返回 SSE 流。 */
@@ -1294,21 +1567,13 @@ async function handleMessageRoutes(
   }
 
   if (segments.length === 3 && method === 'POST') {
-    const body = parseBody<{ content?: string; clientMessageId?: string }>(init)
-    const content = body.content?.trim() ?? ''
-    if (!content) {
-      throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '消息内容不能为空')
-    }
-    if (content.length > 20_000) {
-      throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '单条消息不能超过 20,000 个字符')
-    }
-    if (!body.clientMessageId) {
-      throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '缺少客户端消息 ID')
-    }
+    const payload = parseMessageSendBody(init)
+    const content = payload.content
     if (
       database.messages.some(
         (item) =>
-          item.conversationId === conversation.id && item.clientMessageId === body.clientMessageId,
+          item.conversationId === conversation.id &&
+          item.clientMessageId === payload.clientMessageId,
       )
     ) {
       throw new MockHttpError(409, ErrorCode.IDEMPOTENCY_CONFLICT, '该消息已经发送，请勿重复提交')
@@ -1344,7 +1609,7 @@ async function handleMessageRoutes(
       content,
       status: 'completed',
       replyToId: null,
-      clientMessageId: body.clientMessageId,
+      clientMessageId: payload.clientMessageId,
       metadata: {},
       createdAt: now,
       completedAt: now,
@@ -1355,7 +1620,7 @@ async function handleMessageRoutes(
       seq: lastSeq + 2,
       role: 'assistant',
       content: '',
-      status: 'streaming',
+      status: 'pending',
       replyToId: userMessage.id,
       clientMessageId: null,
       metadata: {},
@@ -1363,14 +1628,11 @@ async function handleMessageRoutes(
       completedAt: null,
     }
 
-    if (!conversation.title || conversation.title === '新会话') {
-      const normalizedTitle = content.replace(/\s+/g, ' ')
-      conversation.title =
-        normalizedTitle.length > 30 ? `${normalizedTitle.slice(0, 29)}…` : normalizedTitle
-    }
     conversation.lastMessageAt = now
     conversation.updatedAt = now
     database.messages.push(userMessage, assistantMessage)
+    const settings = getAISettingsForConversation(database, conversation.id)
+    upsertMessageSnapshot(database, assistantMessage.id, config, settings)
     cancelledMessageIds.delete(assistantMessage.id)
     saveMockDatabase(database)
 
@@ -1500,6 +1762,7 @@ async function routeRequest(
     segments,
     method,
     init,
+    url,
     database,
     requestId,
   )
@@ -1528,6 +1791,18 @@ async function routeRequest(
   )
   if (snapshotListResponse) {
     return snapshotListResponse
+  }
+
+  const chatStreamResponse = await handleChatStreamRoute(
+    segments,
+    method,
+    init,
+    database,
+    requestId,
+    init?.signal,
+  )
+  if (chatStreamResponse) {
+    return chatStreamResponse
   }
 
   const messageResponse = await handleMessageRoutes(

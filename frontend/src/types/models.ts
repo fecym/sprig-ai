@@ -70,15 +70,34 @@ export interface LLMConfigTestResult {
   latencyMs: number
 }
 
+/** 会话生命周期状态；删除采用软删除，status=deleted 时正常接口不再返回该会话。 */
+export type ConversationStatus = 'active' | 'archived' | 'deleted'
+
 export interface Conversation {
   id: string
-  title: string
+  /** 初始会话没有标题；第一条助手回复完成后由后端从回复内容自动提取，用户也可手动修改。 */
+  title: string | null
+  status: ConversationStatus
+  /** 软删除时间；非空仅表示已删除，消息、配置和快照仍保留在数据库中。 */
+  deletedAt: string | null
+  /** 归档时间预留字段，当前第一阶段不提供归档业务。 */
+  archivedAt: string | null
   llmConfigId: string | null
   llmConfigName: string | null
   lastMessagePreview: string | null
-  lastMessageAt: string
+  lastMessageAt: string | null
   createdAt: string
   updatedAt: string
+}
+
+/**
+ * 通用页码分页结果。
+ *
+ * 会话列表接口约定使用 `{ total, list }`，不沿用消息/快照列表的游标结构。
+ */
+export interface PageResult<T> {
+  total: number
+  list: T[]
 }
 
 export interface PersonaTemplate {

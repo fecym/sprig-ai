@@ -10,7 +10,10 @@ const timeFormatter = new Intl.DateTimeFormat('zh-CN', {
   minute: '2-digit',
 })
 
-export function formatConversationTime(value: string): string {
+export function formatConversationTime(value: string | null | undefined): string {
+  if (!value) {
+    return ''
+  }
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) {
     return ''
