@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, CircleAlert, Copy, RefreshCw, Sparkles, UserRound } from '@lucide/vue'
+import { Check, CircleAlert, Copy, Info, RefreshCw, Sparkles, UserRound } from '@lucide/vue'
 import { NButton, NSpin, NTooltip } from 'naive-ui'
 import { computed, ref } from 'vue'
 
@@ -16,6 +16,13 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   retry: [messageId: string]
+  /**
+   * 请求查看当前助手消息的快照。
+   *
+   * 消息项只上报 messageId，不直接依赖 router，也不请求快照接口；
+   * 跳转和按会话/消息 ID 查询由聊天页与快照页分别负责，避免组件承担导航和接口职责。
+   */
+  viewSnapshot: [messageId: string]
 }>()
 
 const copied = ref(false)
@@ -39,6 +46,20 @@ const messageTime = computed(() =>
 const canRetry = computed(
   () =>
     !props.activeStreaming && ['failed', 'canceled', 'interrupted'].includes(props.message.status),
+)
+/**
+ * 是否展示“查看快照”入口。
+ *
+ * 快照由后端在生成过程中创建和维护，前端只决定何时允许查看：
+ * - 只允许助手消息查看，用户消息没有对应快照；
+ * - pending/streaming 仍处于生成中，不展示入口，避免进入页面后读到尚未写入完整的记录；
+ * - completed/failed/canceled/interrupted 都已经进入终态，后端应已有对应快照，允许查看。
+ */
+const canViewSnapshot = computed(
+  () =>
+    isAssistant.value &&
+    !props.activeStreaming &&
+    !['pending', 'streaming'].includes(props.message.status),
 )
 const statusText = computed(() => {
   if (props.message.status === 'failed') {
@@ -88,6 +109,20 @@ async function copyContent(): Promise<void> {
       <div class="chat-message__heading">
         <span class="chat-message__author">{{ isAssistant ? assistantLabel : '你' }}</span>
         <span v-if="messageTime" class="chat-message__time">{{ messageTime }}</span>
+        <!--
+          查看入口直接放在助手消息头部，避免被模型名、token 等底部信息淹没。
+          快照由后端维护，这里只触发路由跳转，不发起任何创建快照的请求。
+        -->
+        <button
+          v-if="canViewSnapshot"
+          type="button"
+          class="chat-message__snapshot-link"
+          title="查看这条助手消息的快照记录"
+          @click="emit('viewSnapshot', message.id)"
+        >
+          <Info :size="13" />
+          <span>查看快照</span>
+        </button>
       </div>
 
       <div class="chat-message__bubble">
@@ -381,6 +416,31 @@ async function copyContent(): Promise<void> {
 .chat-message__icon-button:hover {
   background: var(--color-surface-subtle, #eef4ef);
   color: var(--color-text-primary, #18231d);
+}
+
+.chat-message__snapshot-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 2px 8px;
+  border: 1px solid rgb(47 125 91 / 18%);
+  border-radius: 999px;
+  background: var(--color-brand-soft, #e5f2eb);
+  color: var(--color-brand-primary, #2f7d5b);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.chat-message__snapshot-link:hover {
+  border-color: rgb(47 125 91 / 34%);
+  background: #d8ecdf;
+  color: var(--color-brand-primary-pressed, #1f523d);
 }
 
 .chat-message__status {

@@ -5,8 +5,9 @@
  * 每次应用启动会把上次未完成生成的消息标记为 interrupted，模拟服务端异常恢复。
  */
 import { ErrorCode } from '@/api/error-codes'
-import type { AISettings, Message } from '@/types/models'
+import type { AISettings, Message, MessageSnapshot, PersonaTemplate } from '@/types/models'
 
+import { buildMockPersonaPrompt } from './personas'
 import type {
   MockConversationRecord,
   MockDatabase,
@@ -15,7 +16,8 @@ import type {
 } from './types'
 
 const DATABASE_KEY = 'sprig_ai_mock_database_v1'
-const DATABASE_VERSION = 3
+// 快照数据结构变更后递增版本，旧浏览器缓存会自动回退到新的种子数据。
+const DATABASE_VERSION = 4
 const DEMO_USER_ID = 'user_demo'
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -46,7 +48,7 @@ function createSeedLLMConfigs(): MockLLMConfigRecord[] {
       id: 'llm_deepseek',
       userId: DEMO_USER_ID,
       name: 'DeepSeek 主力',
-      protocol: 'openai_chat_completions',
+      protocol: 'chat_completions',
       baseUrl: 'https://api.deepseek.com/v1',
       model: 'deepseek-chat',
       hasApiKey: true,
@@ -69,7 +71,8 @@ function createSeedLLMConfigs(): MockLLMConfigRecord[] {
       id: 'llm_claude',
       userId: DEMO_USER_ID,
       name: 'Claude 长文分析',
-      protocol: 'anthropic_messages',
+      // 当前前端协议枚举只开放 Chat Completions 和 Responses，Mock 同步使用受支持值。
+      protocol: 'responses',
       baseUrl: 'https://api.anthropic.com',
       model: 'claude-sonnet-4-5',
       hasApiKey: true,
@@ -92,7 +95,7 @@ function createSeedLLMConfigs(): MockLLMConfigRecord[] {
       id: 'llm_ollama',
       userId: DEMO_USER_ID,
       name: '本地 Ollama',
-      protocol: 'openai_chat_completions',
+      protocol: 'chat_completions',
       baseUrl: 'http://localhost:11434/v1',
       model: 'qwen3:8b',
       hasApiKey: false,
@@ -341,6 +344,172 @@ function createSeedMessages(): Message[] {
   ]
 }
 
+/**
+ * 创建 Mock 性格模板种子。
+ *
+ * 单独抽成函数是为了让种子消息和消息快照复用同一份模板内容，
+ * 避免页面展示的模板摘要与快照里的 personaPrompt 出现不一致。
+ */
+function createSeedPersonaTemplates(): PersonaTemplate[] {
+  return [
+    {
+      key: 'warm_companion',
+      name: '温暖陪伴型',
+      description: '先理解感受，再给出回应，语气自然柔和，适合日常交流。',
+      highlights: ['先共情再建议', '语气自然柔和', '不强行说教'],
+      version: 1,
+      isDefault: true,
+    },
+    {
+      key: 'rational_advisor',
+      name: '理性顾问型',
+      description: '先给结论，再拆解理由和步骤，表达客观清晰。',
+      highlights: ['结论先行', '结构化分析', '给出可执行步骤'],
+      version: 1,
+      isDefault: false,
+    },
+    {
+      key: 'playful_humor',
+      name: '轻松幽默型',
+      description: '表达活泼，可适度幽默，但重要信息保持准确。',
+      highlights: ['轻松活泼', '适度幽默', '重点不跑偏'],
+      version: 1,
+      isDefault: false,
+    },
+    {
+      key: 'concise_professional',
+      name: '简洁专业型',
+      description: '直接回答问题，控制篇幅，减少不必要的寒暄。',
+      highlights: ['直接回答', '控制篇幅', '信息密度高'],
+      version: 1,
+      isDefault: false,
+    },
+  ]
+}
+
+/**
+ * 创建 Mock 后端的历史快照种子。
+ *
+ * 这些数据模拟真实后端在历史消息生成时写入的 message_snapshots：
+ * - 通过 messageId 与助手消息一一对应，不冗余 conversationId；
+ * - 固化当时的模型、协议、参数、人格和 token，修改当前配置不会回写这里；
+ * - 只包含可展示的安全字段，不包含 API Key、Authorization 或固定系统规则；
+ * - 预先为种子助手消息准备快照，便于直接演示“查看快照”页。
+ */
+function createSeedMessageSnapshots(): MessageSnapshot[] {
+  const personaTemplates = createSeedPersonaTemplates()
+  const getPersonaPrompt = (key: string): string =>
+    buildMockPersonaPrompt(personaTemplates.find((template) => template.key === key))
+
+  return [
+    // conv_product 的第一条助手回复，使用 DeepSeek 配置和温暖陪伴型人格。
+    {
+      id: 'snapshot_msg_2',
+      messageId: 'msg_2',
+      llmConfigId: 'llm_deepseek',
+      llmConfigName: 'DeepSeek 主力',
+      protocol: 'chat_completions',
+      model: 'deepseek-chat',
+      modelParams: {
+        temperature: 0.7,
+        maxTokens: 2048,
+        timeoutSeconds: 60,
+      },
+      personaKey: 'warm_companion',
+      personaPrompt: getPersonaPrompt('warm_companion'),
+      aiName: '小芽',
+      userAlias: '林晓',
+      promptTokens: 186,
+      completionTokens: 112,
+      totalTokens: 298,
+      finishReason: 'stop',
+      errorCode: null,
+      errorMessage: null,
+      createdAt: isoAt(-17 * MINUTE),
+      updatedAt: isoAt(-17 * MINUTE),
+    },
+    // conv_product 的第二条助手回复，仍使用 DeepSeek 配置和温暖陪伴型人格。
+    {
+      id: 'snapshot_msg_4',
+      messageId: 'msg_4',
+      llmConfigId: 'llm_deepseek',
+      llmConfigName: 'DeepSeek 主力',
+      protocol: 'chat_completions',
+      model: 'deepseek-chat',
+      modelParams: {
+        temperature: 0.7,
+        maxTokens: 2048,
+        timeoutSeconds: 60,
+      },
+      personaKey: 'warm_companion',
+      personaPrompt: getPersonaPrompt('warm_companion'),
+      aiName: '小芽',
+      userAlias: '林晓',
+      promptTokens: 242,
+      completionTokens: 98,
+      totalTokens: 340,
+      finishReason: 'stop',
+      errorCode: null,
+      errorMessage: null,
+      createdAt: isoAt(-12 * MINUTE),
+      updatedAt: isoAt(-12 * MINUTE),
+    },
+    // conv_hangzhou 的助手回复，使用 Responses 协议和理性顾问型人格。
+    {
+      id: 'snapshot_msg_6',
+      messageId: 'msg_6',
+      llmConfigId: 'llm_claude',
+      llmConfigName: 'Claude 长文分析',
+      protocol: 'responses',
+      model: 'claude-sonnet-4-5',
+      modelParams: {
+        temperature: 0.5,
+        maxTokens: 4096,
+        timeoutSeconds: 90,
+      },
+      personaKey: 'rational_advisor',
+      personaPrompt: getPersonaPrompt('rational_advisor'),
+      aiName: '小语',
+      userAlias: '你',
+      promptTokens: 108,
+      completionTokens: 145,
+      totalTokens: 253,
+      finishReason: 'stop',
+      errorCode: null,
+      errorMessage: null,
+      createdAt: isoAt(-26 * HOUR),
+      updatedAt: isoAt(-26 * HOUR),
+    },
+    // conv_vue 的助手回复，使用本地 Ollama 配置和简洁专业型人格。
+    {
+      id: 'snapshot_msg_8',
+      messageId: 'msg_8',
+      llmConfigId: 'llm_ollama',
+      llmConfigName: '本地 Ollama',
+      protocol: 'chat_completions',
+      model: 'qwen3:8b',
+      modelParams: {
+        temperature: 0.6,
+        maxTokens: 2048,
+        timeoutSeconds: 120,
+      },
+      personaKey: 'concise_professional',
+      personaPrompt: getPersonaPrompt('concise_professional'),
+      aiName: '阿简',
+      userAlias: '你',
+      promptTokens: 92,
+      completionTokens: 131,
+      totalTokens: 223,
+      finishReason: 'stop',
+      errorCode: null,
+      errorMessage: null,
+      createdAt: isoAt(-3 * DAY),
+      updatedAt: isoAt(-3 * DAY),
+    },
+  ]
+}
+
+/** 创建完整的 Mock 数据库初始状态，所有表在同一版本下一起生成，保证外键语义一致。 */
 function createSeedDatabase(): MockDatabase {
   return {
     version: DATABASE_VERSION,
@@ -350,40 +519,8 @@ function createSeedDatabase(): MockDatabase {
     conversations: createSeedConversations(),
     aiSettings: createSeedAISettings(),
     messages: createSeedMessages(),
-    personaTemplates: [
-      {
-        key: 'warm_companion',
-        name: '温暖陪伴型',
-        description: '先理解感受，再给出回应，语气自然柔和，适合日常交流。',
-        highlights: ['先共情再建议', '语气自然柔和', '不强行说教'],
-        version: 1,
-        isDefault: true,
-      },
-      {
-        key: 'rational_advisor',
-        name: '理性顾问型',
-        description: '先给结论，再拆解理由和步骤，表达客观清晰。',
-        highlights: ['结论先行', '结构化分析', '给出可执行步骤'],
-        version: 1,
-        isDefault: false,
-      },
-      {
-        key: 'playful_humor',
-        name: '轻松幽默型',
-        description: '表达活泼，可适度幽默，但重要信息保持准确。',
-        highlights: ['轻松活泼', '适度幽默', '重点不跑偏'],
-        version: 1,
-        isDefault: false,
-      },
-      {
-        key: 'concise_professional',
-        name: '简洁专业型',
-        description: '直接回答问题，控制篇幅，减少不必要的寒暄。',
-        highlights: ['直接回答', '控制篇幅', '信息密度高'],
-        version: 1,
-        isDefault: false,
-      },
-    ],
+    messageSnapshots: createSeedMessageSnapshots(),
+    personaTemplates: createSeedPersonaTemplates(),
   }
 }
 
@@ -402,6 +539,15 @@ export function ensureMockDatabase(): void {
         ...message.metadata,
         errorCode: ErrorCode.GENERATION_INTERRUPTED,
         errorMessage: '页面刷新或服务中断导致生成终止',
+      }
+      // Mock 模拟后端重启恢复：消息变成 interrupted 时，快照也要补上同一错误，
+      // 否则用户进入“查看快照”页会看到一条仍在生成中的空记录。
+      const snapshot = database.messageSnapshots.find((item) => item.messageId === message.id)
+      if (snapshot) {
+        snapshot.errorCode = ErrorCode.GENERATION_INTERRUPTED
+        snapshot.errorMessage = '页面刷新或服务中断导致生成终止'
+        snapshot.finishReason = null
+        snapshot.updatedAt = isoAt(0)
       }
       changed = true
     }
@@ -422,7 +568,8 @@ export function loadMockDatabase(): MockDatabase {
         parsed.version === DATABASE_VERSION &&
         Array.isArray(parsed.users) &&
         Array.isArray(parsed.conversations) &&
-        Array.isArray(parsed.messages)
+        Array.isArray(parsed.messages) &&
+        Array.isArray(parsed.messageSnapshots)
       ) {
         return parsed as MockDatabase
       }

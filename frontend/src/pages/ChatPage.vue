@@ -112,6 +112,25 @@ function handleQuickPrompt(prompt: string): void {
   void sendMessage(prompt)
 }
 
+/**
+ * 打开独立的消息快照页。
+ *
+ * 这里只负责把当前会话 ID 和助手消息 ID 写入路由参数，不提前请求快照：
+ * 1. 聊天页只管理聊天工作区，快照加载由目标页面自己负责；
+ * 2. 目标页面刷新或直接访问路由时，仍能独立根据两个 ID 请求后端；
+ * 3. 快照本身由后端生成，前端没有创建快照的写操作。
+ */
+async function handleViewSnapshot(messageId: string): Promise<void> {
+  const conversationId = activeConversation.value?.id
+  if (!conversationId) {
+    return
+  }
+  await router.push({
+    name: 'message-snapshot',
+    params: { conversationId, messageId },
+  })
+}
+
 async function handleSaveAISettings(payload: AISettingsInput): Promise<void> {
   const saved = await updateAISettings(payload)
   if (saved) {
@@ -246,6 +265,7 @@ async function goToLLMConfig(): Promise<void> {
             :is-loading-more="isLoadingMore"
             :has-more="Boolean(nextMessageCursor)"
             @retry="retryMessage"
+            @view-snapshot="handleViewSnapshot"
             @load-more="loadMoreMessages"
           />
 

@@ -145,6 +145,69 @@ export interface Message {
   completedAt: string | null
 }
 
+/**
+ * 助手消息快照记录。
+ *
+ * 快照由后端在消息生成过程中创建和维护，前端只读取展示。
+ * 它记录该条回复生成时实际使用的模型、人格、称呼、参数和用量，
+ * 后续修改当前会话配置不会影响历史消息已经保存的快照。
+ */
+export interface MessageSnapshot {
+  /** 快照记录 ID，用于页面展示和问题排查。 */
+  id: string
+  /** 对应的助手消息 ID；快照与消息一对一，通过它关联所属会话。 */
+  messageId: string
+
+  // 以下字段是生成开始时固化的 LLM 配置副本。
+  // llmConfigId 仅用于追踪来源，不保证当前配置仍然存在，因此可能为空。
+  llmConfigId: string | null
+  llmConfigName: string | null
+  protocol: LLMProtocol | null
+  model: string | null
+  /** 本次生成实际使用的 temperature、maxTokens 等参数。 */
+  modelParams: Record<string, unknown>
+
+  // 以下字段是生成开始时固化的人格配置副本。
+  // personaPrompt 只保存会话中可见/可编辑的人格内容，不包含服务端固定安全规则。
+  personaKey: string | null
+  personaPrompt: string | null
+  aiName: string | null
+  userAlias: string | null
+
+  // Token 用量由后端在生成完成、失败或中断时补齐。
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+
+  // 结果与诊断字段用于解释回复如何结束；正常完成时错误字段为空。
+  finishReason: string | null
+  errorCode: number | null
+  errorMessage: string | null
+
+  /** 快照创建时间，通常对应生成开始时间。 */
+  createdAt: string
+  /** 快照最近更新时间，用于反映最终结果字段是否已经补齐。 */
+  updatedAt: string
+}
+
+/**
+ * 快照列表项。
+ *
+ * 数据库中的 message_snapshots 不冗余保存会话信息，但列表页需要展示“属于哪个会话、
+ * 对应哪条回复”。因此列表接口在快照字段之外，由后端关联 messages 和 conversations
+ * 后补充以下只读展示字段，前端不需要再逐条请求会话或消息。
+ */
+export interface MessageSnapshotListItem extends MessageSnapshot {
+  /** 消息所属会话 ID，用于从列表跳转到会话内快照详情。 */
+  conversationId: string
+  /** 所属会话标题；会话改名后列表展示当前标题，不影响历史快照本体。 */
+  conversationTitle: string
+  /** 助手消息正文摘要，帮助用户识别这是哪一条回复。 */
+  messagePreview: string
+  /** 助手消息当前状态，用于在列表中区分生成完成、失败、取消或生成中。 */
+  messageStatus: MessageStatus
+}
+
 export interface Paginated<T> {
   items: T[]
   nextCursor: string | null

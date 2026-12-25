@@ -8,6 +8,7 @@ import type {
   Conversation,
   LLMConfig,
   Message,
+  MessageSnapshot,
   PersonaTemplate,
   User,
 } from '@/types/models'
@@ -42,5 +43,12 @@ export interface MockDatabase {
   conversations: MockConversationRecord[]
   aiSettings: AISettings[]
   messages: Message[]
+  /**
+   * Mock 后端模拟的 message_snapshots 表。
+   *
+   * 快照由 Mock 服务在生成开始、结束和取消时自动维护，前端只通过只读接口查询；
+   * 表中不重复保存 conversationId，会话归属通过 messageId -> messages.conversationId 确定。
+   */
+  messageSnapshots: MessageSnapshot[]
   personaTemplates: PersonaTemplate[]
 }

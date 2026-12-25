@@ -36,7 +36,9 @@ export function useLLMConfigs() {
     isLoading.value = true
     loadError.value = ''
     try {
-      configs.value = (await llmConfigsApi.list()) ?? []
+      // LLM 配置列表接口遵循统一分页结构，页面只消费 items。
+      const response = await llmConfigsApi.list()
+      configs.value = response.items
     } catch (error) {
       loadError.value = getErrorMessage(error, '加载 LLM 配置失败')
     } finally {

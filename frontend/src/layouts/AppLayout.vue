@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, LogOut, MessageSquare, Server, User } from '@lucide/vue'
+import { ChevronDown, History, LogOut, MessageSquare, Server, User } from '@lucide/vue'
 import { NAvatar, NDropdown, type DropdownOption } from 'naive-ui'
 import { computed, h } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
@@ -19,6 +19,10 @@ const displayName = computed(
 
 const isChatActive = computed(() => route.name === 'chat')
 const isLLMConfigActive = computed(() => route.name === 'llm-settings')
+// 快照列表和详情都属于“查看快照”模块，进入详情后仍保持顶部导航高亮。
+const isSnapshotActive = computed(
+  () => route.name === 'snapshot-list' || route.name === 'message-snapshot',
+)
 
 const userOptions: DropdownOption[] = [
   {
@@ -81,6 +85,14 @@ async function handleUserAction(key: string): Promise<void> {
           >
             <Server :size="16" />
             <span>模型配置</span>
+          </RouterLink>
+          <RouterLink
+            :to="{ name: 'snapshot-list' }"
+            class="app-nav__link"
+            :class="{ 'app-nav__link--active': isSnapshotActive }"
+          >
+            <History :size="16" />
+            <span>查看快照</span>
           </RouterLink>
         </nav>
       </div>

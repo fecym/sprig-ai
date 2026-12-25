@@ -18,6 +18,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   retry: [messageId: string]
+  /** 将单条消息的“查看快照”事件原样转发给聊天页，由聊天页统一处理路由跳转。 */
+  viewSnapshot: [messageId: string]
   loadMore: []
 }>()
 
@@ -69,6 +71,7 @@ watch(
           :user-initial="userInitial"
           :active-streaming="isStreaming && message.id === activeAssistantMessageId"
           @retry="emit('retry', $event)"
+          @view-snapshot="emit('viewSnapshot', $event)"
         />
       </template>
 

@@ -16,6 +16,8 @@ import type {
   LLMConfigInput,
   LLMConfigTestResult,
   Message,
+  MessageSnapshot,
+  MessageSnapshotListItem,
   MessageUsage,
   User,
 } from '@/types/models'
@@ -27,6 +29,7 @@ import {
   saveMockDatabase,
 } from './database'
 import { buildMockReply } from './reply'
+import { buildMockPersonaPrompt } from './personas'
 import type {
   MockConversationRecord,
   MockDatabase,
@@ -321,12 +324,7 @@ function getAISettingsForConversation(database: MockDatabase, conversationId: st
 }
 
 function validateLLMConfigInput(body: LLMConfigInput): void {
-  const protocols = [
-    'openai_chat_completions',
-    'openai_responses',
-    'anthropic_messages',
-    'gemini_generate_content',
-  ]
+  const protocols = ['chat_completions', 'responses']
   if (!body.name?.trim() || body.name.trim().length > 100) {
     throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '配置名称需为 1～100 个字符')
   }
@@ -441,10 +439,101 @@ function splitIntoChunks(text: string, size: number): string[] {
   return chunks
 }
 
+/**
+ * Mock 后端在生成开始时创建或重置助手消息快照。
+ *
+ * 这是服务端内部行为，不是前端可调用的写接口。真实后端会在会话/消息业务中完成同样的事：
+ * - 在调用 LLM 前复制当前模型配置和会话人格配置，固定本次生成使用的历史版本；
+ * - 生成重试会复用同一条助手消息，因此按 messageId 更新已有快照，不额外新增记录；
+ * - 重置 token、结束原因和错误字段，避免上一轮结果残留到下一轮生成。
+ */
+function upsertMessageSnapshot(
+  database: MockDatabase,
+  messageId: string,
+  config: MockLLMConfigRecord,
+  settings: AISettings,
+): void {
+  const template = database.personaTemplates.find((item) => item.key === settings.personaKey)
+  const existingIndex = database.messageSnapshots.findIndex((item) => item.messageId === messageId)
+  const existing = existingIndex >= 0 ? database.messageSnapshots[existingIndex] : null
+  const now = nowIso()
+  const snapshot: MessageSnapshot = {
+    id: existing?.id ?? nextId('snapshot'),
+    messageId: messageId,
+    llmConfigId: config.id,
+    llmConfigName: config.name,
+    protocol: config.protocol,
+    model: config.model,
+    modelParams: { ...config.defaultParams },
+    personaKey: settings.personaKey,
+    personaPrompt: buildMockPersonaPrompt(template),
+    aiName: settings.aiName,
+    userAlias: settings.userAlias,
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+    finishReason: null,
+    errorCode: null,
+    errorMessage: null,
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
+  }
+
+  if (existingIndex >= 0) {
+    database.messageSnapshots[existingIndex] = snapshot
+  } else {
+    database.messageSnapshots.push(snapshot)
+  }
+}
+
+/**
+ * Mock 后端在生成进入终态时同步快照结果。
+ *
+ * 正常完成时写入 token 和 finishReason；失败时写入业务错误码与可读信息；
+ * 用户停止时写入 finishReason=canceled。这样“查看快照”页与消息状态始终一致。
+ */
+function finishMessageSnapshot(
+  database: MockDatabase,
+  messageId: string,
+  options: {
+    usage?: MessageUsage
+    finishReason?: string | null
+    errorCode?: number | null
+    errorMessage?: string | null
+  },
+): void {
+  const snapshot = database.messageSnapshots.find((item) => item.messageId === messageId)
+  if (!snapshot) {
+    return
+  }
+
+  if (options.usage) {
+    snapshot.promptTokens = options.usage.promptTokens
+    snapshot.completionTokens = options.usage.completionTokens
+    snapshot.totalTokens = options.usage.totalTokens
+  }
+  if (options.finishReason !== undefined) {
+    snapshot.finishReason = options.finishReason
+  }
+  if (options.errorCode !== undefined) {
+    snapshot.errorCode = options.errorCode
+  }
+  if (options.errorMessage !== undefined) {
+    snapshot.errorMessage = options.errorMessage
+  }
+  snapshot.updatedAt = nowIso()
+}
+
 function encodeSseEvent(event: string, data: unknown): Uint8Array {
   return encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
 }
 
+/**
+ * 保存流提前结束时的消息与快照状态。
+ *
+ * 用户停止生成、浏览器断开或上游异常时，HTTP/SSE 流无法再返回完整结果，
+ * Mock 后端仍需模拟服务端收尾逻辑：先落消息终态，再同步快照的结束原因或错误信息。
+ */
 function persistPartialMessage(
   messageId: string,
   content: string,
@@ -473,6 +562,18 @@ function persistPartialMessage(
       errorCode: ErrorCode.LLM_UPSTREAM_ERROR,
       errorMessage: 'AI 服务暂时不可用，请稍后重试',
     }
+    // 失败结果同样写入快照，用户可以在快照页看到可读错误码和错误信息。
+    finishMessageSnapshot(database, messageId, {
+      finishReason: null,
+      errorCode: ErrorCode.LLM_UPSTREAM_ERROR,
+      errorMessage: 'AI 服务暂时不可用，请稍后重试',
+    })
+  } else {
+    finishMessageSnapshot(database, messageId, {
+      finishReason: 'canceled',
+      errorCode: null,
+      errorMessage: null,
+    })
   }
   saveMockDatabase(database)
 }
@@ -570,6 +671,12 @@ function buildMessageStreamResponse(
           }
           if (latestMessage.status === 'canceled') {
             latestMessage.content = accumulated
+            // 取消接口可能已经先修改了消息状态；这里再兜底补全快照，保证幂等。
+            finishMessageSnapshot(database, assistantMessage.id, {
+              finishReason: 'canceled',
+              errorCode: null,
+              errorMessage: null,
+            })
             saveMockDatabase(database)
             return
           }
@@ -593,6 +700,13 @@ function buildMessageStreamResponse(
             usage,
             finishReason: 'stop',
           }
+          // 先补全快照再保存并发送 completed 事件，前端收到完成事件后立即查看也不会读到空 token。
+          finishMessageSnapshot(database, assistantMessage.id, {
+            usage,
+            finishReason: 'stop',
+            errorCode: null,
+            errorMessage: null,
+          })
           saveMockDatabase(database)
           cancelledMessageIds.delete(assistantMessage.id)
 
@@ -672,6 +786,8 @@ function prepareMessageStream(
     personaVersion: template?.version ?? settings.personaVersion,
     aiSettingsSnapshot: { ...settings },
   }
+  // 模拟后端在真正调用模型前固化本轮配置：之后用户修改 LLM 或 AI 设置，不会回写这条快照。
+  upsertMessageSnapshot(database, assistantMessage.id, config, settings)
   assistantMessage.completedAt = null
   conversation.lastMessageAt = now
   conversation.updatedAt = now
@@ -975,6 +1091,16 @@ async function handleConversationRoute(
   if (segments.length === 2 && method === 'DELETE') {
     const id = decodeURIComponent(segments[1])
     const conversation = getConversationForUser(database, user, id)
+    const messageIds = new Set(
+      database.messages
+        .filter((item) => item.conversationId === conversation.id)
+        .map((item) => item.id),
+    )
+    // message_snapshots 按设计不冗余 conversation_id，因此要先通过本会话消息收集 messageId，
+    // 再删除这些消息对应的快照，模拟数据库 message_id -> messages.id 的 ON DELETE CASCADE。
+    database.messageSnapshots = database.messageSnapshots.filter(
+      (item) => !messageIds.has(item.messageId),
+    )
     database.messages = database.messages.filter((item) => item.conversationId !== id)
     database.aiSettings = database.aiSettings.filter((item) => item.conversationId !== id)
     database.conversations = database.conversations.filter((item) => item.id !== conversation.id)
@@ -1039,6 +1165,75 @@ async function handleAISettingsRoute(
   return null
 }
 
+/**
+ * 查询当前用户的快照列表（只读）。
+ *
+ * message_snapshots 表本身不保存 conversationId 和会话标题，因此 Mock 服务像真实后端一样：
+ * 1. 先通过 snapshot.messageId 找到助手消息；
+ * 2. 再通过 message.conversationId 找到会话，并校验 userId 是否属于当前登录用户；
+ * 3. 组合出列表项需要的 conversationId、conversationTitle、messagePreview 和 messageStatus；
+ * 4. 按快照创建时间倒序分页返回。
+ *
+ * 该接口只读，不接受任何写操作；快照仍由生成流程在 Mock 后端内部自动维护。
+ */
+async function handleSnapshotListRoute(
+  segments: string[],
+  method: string,
+  init: RequestInit | undefined,
+  url: URL,
+  database: MockDatabase,
+  requestId: string,
+): Promise<Response | null> {
+  if (segments[0] !== 'message-snapshots' || segments.length !== 1 || method !== 'GET') {
+    return null
+  }
+
+  const user = requireAuth(database, init)
+  const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 20, 1), 100)
+  const cursorValue = Number(url.searchParams.get('cursor'))
+  const start = Number.isFinite(cursorValue) && cursorValue >= 0 ? cursorValue : 0
+
+  const rows: MessageSnapshotListItem[] = []
+  for (const snapshot of database.messageSnapshots) {
+    const message = database.messages.find(
+      (item) => item.id === snapshot.messageId && item.role === 'assistant',
+    )
+    if (!message) {
+      continue
+    }
+
+    // 只能返回当前用户自己会话下的快照，避免列表接口形成跨用户数据泄露。
+    const conversation = database.conversations.find(
+      (item) => item.id === message.conversationId && item.userId === user.id,
+    )
+    if (!conversation) {
+      continue
+    }
+
+    const normalizedContent = message.content.replace(/\s+/g, ' ').trim()
+    const messagePreview =
+      normalizedContent ||
+      (message.status === 'pending' || message.status === 'streaming'
+        ? '正在生成回复…'
+        : '暂无正文内容')
+
+    rows.push({
+      ...snapshot,
+      conversationId: conversation.id,
+      conversationTitle: conversation.title || '未命名会话',
+      messagePreview: messagePreview.slice(0, 140),
+      messageStatus: message.status,
+    })
+  }
+
+  rows.sort(
+    (left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime(),
+  )
+  const items = rows.slice(start, start + limit)
+  const nextCursor = start + limit < rows.length ? String(start + limit) : null
+  return successResponse({ items: items, nextCursor: nextCursor }, requestId)
+}
+
 /** 消息历史、发送、停止和重试；发送与重试返回 SSE 流。 */
 async function handleMessageRoutes(
   segments: string[],
@@ -1055,6 +1250,32 @@ async function handleMessageRoutes(
 
   const user = requireAuth(database, init)
   const conversation = getConversationForUser(database, user, decodeURIComponent(segments[1]))
+
+  /**
+   * 查看单条助手消息的快照。
+   *
+   * 这是只读 GET 接口，快照完全由 Mock 后端在生成过程中维护：
+   * 1. requireAuth 和 getConversationForUser 已经确认当前用户拥有该会话；
+   * 2. 再确认 messageId 属于当前会话且角色为 assistant，防止跨会话或读取用户消息；
+   * 3. 最后按 messageId 查唯一快照，不存在时返回统一 404，而不是返回空对象。
+   */
+  if (segments.length === 5 && method === 'GET' && segments[4] === 'snapshot') {
+    const messageId = decodeURIComponent(segments[3])
+    const message = database.messages.find(
+      (item) =>
+        item.id === messageId &&
+        item.conversationId === conversation.id &&
+        item.role === 'assistant',
+    )
+    if (!message) {
+      throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, '助手消息不存在')
+    }
+    const snapshot = database.messageSnapshots.find((item) => item.messageId === message.id)
+    if (!snapshot) {
+      throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, '该消息暂无快照记录')
+    }
+    return successResponse(snapshot, requestId)
+  }
 
   if (segments.length === 3 && method === 'GET') {
     const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 100)
@@ -1179,6 +1400,12 @@ async function handleMessageRoutes(
     if (message.status === 'pending' || message.status === 'streaming') {
       message.status = 'canceled'
       message.completedAt = nowIso()
+      // 用户主动停止也是生成终态：同步 finishReason，保证消息列表和快照页展示一致。
+      finishMessageSnapshot(database, message.id, {
+        finishReason: 'canceled',
+        errorCode: null,
+        errorMessage: null,
+      })
       saveMockDatabase(database)
     }
     return successResponse(message, requestId)
@@ -1289,6 +1516,18 @@ async function routeRequest(
   )
   if (aiSettingsResponse) {
     return aiSettingsResponse
+  }
+
+  const snapshotListResponse = await handleSnapshotListRoute(
+    segments,
+    method,
+    init,
+    url,
+    database,
+    requestId,
+  )
+  if (snapshotListResponse) {
+    return snapshotListResponse
   }
 
   const messageResponse = await handleMessageRoutes(
