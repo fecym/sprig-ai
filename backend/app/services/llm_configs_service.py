@@ -51,6 +51,7 @@ class LlmConfigsService:
         query = select(LlmConfigs).where(
             LlmConfigs.user_id == user_id,
             LlmConfigs.name == payload.name,
+            LlmConfigs.model == payload.model,
         )
         result = await self.db.execute(query)
         if result.scalar_one_or_none():

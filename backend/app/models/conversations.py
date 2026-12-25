@@ -10,9 +10,16 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 from app.db.types import UTCDateTime
+from enum import StrEnum
 
 
-class Conversation(Base):
+class ConversationStatus(StrEnum):
+    active = "active"
+    archived = "archived"
+    deleted = "deleted"
+
+
+class Conversations(Base):
     """用户的一次聊天会话。"""
 
     __tablename__ = "conversations"
@@ -24,11 +31,9 @@ class Conversation(Base):
         index=True,
         comment="所属用户",
     )
-    title: Mapped[str] = mapped_column(
+    title: Mapped[str | None] = mapped_column(
         String(100),
-        nullable=False,
-        default="新会话",
-        server_default="新会话",
+        nullable=True,
         comment="会话标题",
     )
     llm_config_id: Mapped[UUID | None] = mapped_column(
@@ -38,6 +43,16 @@ class Conversation(Base):
         index=True,
         comment="当前使用的 LLM 配置；为空时禁止发送消息",
     )
+
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        comment="会话状态: active/archived/deleted",
+        default=ConversationStatus.active.value
+    )
+
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True, comment="软删除时间")
+
     last_message_at: Mapped[datetime | None] = mapped_column(
         UTCDateTime,
         nullable=True,

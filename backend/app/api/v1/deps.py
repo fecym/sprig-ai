@@ -22,6 +22,7 @@ from app.core.errors import AppError, ErrorCode
 from app.core.security import decode_access_token
 from app.db.session import get_db_session
 from app.models.user import User, UserToken
+from app.services.conversations_service import ConversationsService
 from app.services.llm_configs_service import LlmConfigsService
 from app.services.persona_templates_service import PersonaTemplatesService
 from app.services.user import UserService
@@ -147,3 +148,11 @@ PersonaTemplatesServiceDep = Annotated[
     PersonaTemplatesService,
     Depends(get_persona_templates_service),
 ]
+
+
+def get_conversations_service(db: DbSession) -> ConversationsService:
+    """为每个请求构造 ConversationsService。"""
+    return ConversationsService(db)
+
+
+ConversationsServiceDep = Annotated[ConversationsService, Depends(get_conversations_service)]
