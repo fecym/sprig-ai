@@ -92,7 +92,9 @@ class ChatCompletionsAdapter:
                 # ChatCompletionChunk(
                 #     choices=[
                 #         Choice(
-                #             delta=ChoiceDelta(content=None, tool_calls=None, reasoning_content='.'),
+                #             delta=ChoiceDelta(
+                #                 content=None, tool_calls=None, reasoning_content='.'
+                #             ),
                 #             finish_reason=None
                 #         )
                 #     ],

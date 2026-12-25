@@ -19,7 +19,7 @@ from app.schemas.llm_configs import (
     UpdateLLMConfigRequest,
 )
 from app.services.llm_runtime_config import create_llm_client
-from app.utils.date import utc_now, Stopwatch
+from app.utils.date import Stopwatch, utc_now
 
 logger = logging.getLogger(__name__)
 
