@@ -105,7 +105,9 @@ export interface PersonaTemplate {
   name: string
   description: string
   highlights: string[]
-  version: number
+  /** 会话人格提示词的可编辑模板内容；旧 Mock 数据可能暂时没有，展示时回退到 description。 */
+  personaPrompt?: string
+  version?: number
   isDefault: boolean
 }
 
@@ -115,8 +117,8 @@ export interface AISettings {
   aiName: string
   userAlias: string
   personaKey: string
-  personaVersion: number
-  extraInstructions: string
+  /** 当前会话实际使用的人格提示词副本，可从模板复制后单独调整。 */
+  personaPrompt: string
   createdAt: string
   updatedAt: string
 }
@@ -125,7 +127,8 @@ export interface AISettingsInput {
   aiName: string
   userAlias: string
   personaKey: string
-  extraInstructions: string
+  /** 用户没有调整人格提示词时可以不传，后端保留或继续使用模板默认内容。 */
+  personaPrompt?: string
 }
 
 export type MessageRole = 'user' | 'assistant'
@@ -142,7 +145,6 @@ export interface MessageMetadata {
   model?: string
   llmConfigName?: string
   personaKey?: string
-  personaVersion?: number
   aiSettingsSnapshot?: AISettings
   usage?: MessageUsage
   finishReason?: string | null
@@ -217,7 +219,7 @@ export interface MessageSnapshot {
  * 后补充以下只读展示字段，前端不需要再逐条请求会话或消息。
  */
 export interface MessageSnapshotListItem extends MessageSnapshot {
-  /** 消息所属会话 ID，用于从列表跳转到会话内快照详情。 */
+  /** 消息所属会话 ID；弹窗详情按 messageId 查询，该字段用于标识快照归属。 */
   conversationId: string
   /** 所属会话标题；会话改名后列表展示当前标题，不影响历史快照本体。 */
   conversationTitle: string

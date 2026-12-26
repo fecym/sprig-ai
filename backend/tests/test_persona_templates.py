@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.errors import AppError, ErrorCode
 from app.db.base import Base
-from app.models import Conversation, ConversationAISettings, PersonaTemplate, User
+from app.models import ConversationAISettings, Conversations, PersonaTemplate, User
 from app.schemas.persona_templates import (
     PersonaTemplateCreateRequest,
     PersonaTemplateUpdateRequest,
@@ -50,6 +50,12 @@ async def test_seed_builtin_persona_templates_is_idempotent(session: AsyncSessio
     assert {item.key for item in templates} == {item.key for item in BUILTIN_PERSONA_TEMPLATES}
     assert [item.key for item in templates if item.is_default] == ["gentle_sister"]
     assert all(item.user_id is None for item in templates)
+    # 八套模板必须给出不同的可执行表达规则，避免模型最终都退回同一种助手腔。
+    assert len({item.persona_prompt for item in templates}) == 8
+    assert all("【说话方式】" in item.persona_prompt for item in templates)
+    assert all("【语气参考" in item.persona_prompt for item in templates)
+    mature = next(item for item in templates if item.key == "mature_charm")
+    assert "不进行色情、性交易或露骨性暗示" in mature.persona_prompt
 
 
 @pytest.mark.asyncio
@@ -110,7 +116,7 @@ async def test_custom_persona_crud_and_builtin_protection(session: AsyncSession)
     assert updated.persona_prompt.endswith("克制。")
     assert updated.highlights == ["冷静", "克制"]
 
-    conversation = Conversation(user_id=user.id, title="测试会话")
+    conversation = Conversations(user_id=user.id, title="测试会话")
     session.add(conversation)
     await session.commit()
     await session.refresh(conversation)

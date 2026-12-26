@@ -3,8 +3,8 @@ import type { PersonaTemplate } from '@/types/models'
 /**
  * 生成 Mock 人格提示词。
  *
- * 前端 Mock 的性格模板仍是旧版摘要结构，没有后端正式模型中的 personaPrompt。
- * 这里根据模板摘要拼出一段只用于 Mock 展示的人格文本，真实环境直接使用后端快照值。
+ * Mock 模板和默认会话配置使用同一段人格提示词，真实环境直接使用后端返回的
+ * personaPrompt；这里只负责生成前端演示数据。
  */
 export function buildMockPersonaPrompt(template: PersonaTemplate | undefined): string {
   if (!template) {

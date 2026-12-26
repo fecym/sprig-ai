@@ -33,12 +33,13 @@ const emit = defineEmits<{
 const dialog = useDialog()
 const formRef = ref<FormInst | null>(null)
 const validationError = ref('')
+const savedPersonaPrompt = ref('')
 
-const draft = reactive<AISettingsInput>({
+const draft = reactive<Required<AISettingsInput>>({
   aiName: '小语',
   userAlias: '你',
-  personaKey: 'warm_companion',
-  extraInstructions: '',
+  personaKey: 'gentle_sister',
+  personaPrompt: '',
 })
 
 const rules: FormRules = {
@@ -50,13 +51,21 @@ const rules: FormRules = {
     { required: true, message: '请输入 AI 对用户的称呼', trigger: ['input', 'blur'] },
     { max: 30, message: '最多 30 个字符', trigger: ['input', 'blur'] },
   ],
-  extraInstructions: [{ max: 1000, message: '最多 1000 个字符', trigger: ['input', 'blur'] }],
+  personaPrompt: [{ max: 4000, message: '最多 4000 个字符', trigger: ['input', 'blur'] }],
 }
 
 const visible = computed({
   get: () => props.show,
   set: (value: boolean) => emit('update:show', value),
 })
+
+const selectedTemplate = computed(
+  () =>
+    props.templates.find((template) => template.key === draft.personaKey) ??
+    props.templates.find((template) => template.isDefault) ??
+    props.templates[0] ??
+    null,
+)
 
 function syncDraft(): void {
   const settings = props.settings
@@ -65,8 +74,13 @@ function syncDraft(): void {
 
   draft.aiName = settings?.aiName ?? '小语'
   draft.userAlias = settings?.userAlias ?? '你'
-  draft.personaKey = settings?.personaKey ?? defaultTemplate?.key ?? 'warm_companion'
-  draft.extraInstructions = settings?.extraInstructions ?? ''
+  draft.personaKey = settings?.personaKey ?? defaultTemplate?.key ?? 'gentle_sister'
+  const currentTemplate =
+    props.templates.find((template) => template.key === draft.personaKey) ?? defaultTemplate
+  draft.personaPrompt =
+    settings?.personaPrompt ?? currentTemplate?.personaPrompt ?? currentTemplate?.description ?? ''
+  // 保存时用它比较用户是否真的修改了人格提示词，未修改就不把该字段发给后端。
+  savedPersonaPrompt.value = draft.personaPrompt
   validationError.value = ''
 }
 
@@ -90,6 +104,7 @@ watch(
 
 function selectTemplate(template: PersonaTemplate): void {
   draft.personaKey = template.key
+  draft.personaPrompt = template.personaPrompt ?? template.description
   validationError.value = ''
   void formRef.value?.restoreValidation()
 }
@@ -105,18 +120,23 @@ async function handleSave(): Promise<void> {
     return
   }
   validationError.value = ''
-  emit('save', {
+  const payload: AISettingsInput = {
     aiName: draft.aiName.trim(),
     userAlias: draft.userAlias.trim(),
     personaKey: draft.personaKey,
-    extraInstructions: draft.extraInstructions.trim(),
-  })
+  }
+  const personaPrompt = draft.personaPrompt.trim()
+  // 只有用户调整过人格提示词才提交，未调整时由后端保留当前会话副本或使用模板内容。
+  if (personaPrompt !== savedPersonaPrompt.value.trim()) {
+    payload.personaPrompt = personaPrompt
+  }
+  emit('save', payload)
 }
 
 function confirmReset(): void {
   dialog.warning({
     title: '恢复默认 AI 设置',
-    content: '当前会话的自称、称呼、性格模板和补充指令都会被恢复为默认值，历史消息不会受影响。',
+    content: '当前会话的自称、称呼、性格模板和人格提示词都会被恢复为默认值，历史消息不会受影响。',
     positiveText: '恢复默认',
     negativeText: '取消',
     onPositiveClick: () => {
@@ -127,7 +147,7 @@ function confirmReset(): void {
 </script>
 
 <template>
-  <NDrawer v-model:show="visible" placement="right" width="min(460px, 100vw)">
+  <NDrawer v-model:show="visible" placement="right" width="min(500px, 100vw)">
     <NDrawerContent title="AI 人格设置" closable :native-scrollbar="false">
       <div class="ai-settings">
         <NAlert type="info" :show-icon="false">
@@ -136,79 +156,108 @@ function confirmReset(): void {
 
         <NForm
           ref="formRef"
+          class="ai-settings__form"
           :model="draft"
           :rules="rules"
           label-placement="top"
           :show-require-mark="false"
           @submit.prevent="handleSave"
         >
-          <div class="ai-settings__row">
-            <NFormItem label="AI 自称" path="aiName">
-              <NInput
-                v-model:value="draft.aiName"
-                maxlength="30"
-                show-count
-                placeholder="例如：小语"
-              />
-            </NFormItem>
+          <section class="ai-settings__section">
+            <div class="ai-settings__section-heading">
+              <h3>称呼设置</h3>
+              <p>决定 AI 如何称呼自己，以及如何称呼你。</p>
+            </div>
 
-            <NFormItem label="如何称呼你" path="userAlias">
-              <NInput
-                v-model:value="draft.userAlias"
-                maxlength="30"
-                show-count
-                placeholder="例如：林晓、你、朋友"
-              />
-            </NFormItem>
-          </div>
+            <div class="ai-settings__row">
+              <NFormItem label="AI 自称" path="aiName">
+                <NInput
+                  v-model:value="draft.aiName"
+                  maxlength="30"
+                  show-count
+                  placeholder="例如：小语"
+                />
+              </NFormItem>
 
-          <NFormItem label="性格模板">
-            <div class="persona-grid" role="radiogroup" aria-label="性格模板">
-              <button
-                v-for="template in templates"
-                :key="template.key"
-                type="button"
-                role="radio"
-                class="persona-card"
-                :class="{ 'persona-card--active': draft.personaKey === template.key }"
-                :aria-checked="draft.personaKey === template.key"
-                @click="selectTemplate(template)"
-              >
-                <span class="persona-card__header">
-                  <span class="persona-card__name">{{ template.name }}</span>
+              <NFormItem label="如何称呼你" path="userAlias">
+                <NInput
+                  v-model:value="draft.userAlias"
+                  maxlength="30"
+                  show-count
+                  placeholder="例如：林晓、你、朋友"
+                />
+              </NFormItem>
+            </div>
+          </section>
+
+          <section class="ai-settings__section">
+            <div class="ai-settings__section-heading">
+              <h3>性格模板</h3>
+              <p>选择一个基础性格，选中后可查看它的性格特点。</p>
+            </div>
+
+            <div class="persona-picker">
+              <div class="persona-picker__grid" role="radiogroup" aria-label="性格模板">
+                <button
+                  v-for="template in templates"
+                  :key="template.key"
+                  type="button"
+                  role="radio"
+                  class="persona-option"
+                  :class="{ 'persona-option--active': draft.personaKey === template.key }"
+                  :aria-checked="draft.personaKey === template.key"
+                  @click="selectTemplate(template)"
+                >
+                  <span class="persona-option__copy">
+                    <strong>{{ template.name }}</strong>
+                    <small>{{ template.description }}</small>
+                  </span>
                   <span
                     v-if="draft.personaKey === template.key"
-                    class="persona-card__check"
+                    class="persona-option__check"
                     aria-hidden="true"
                   >
                     ✓
                   </span>
-                </span>
-                <span class="persona-card__description">{{ template.description }}</span>
-                <span class="persona-card__tags">
+                </button>
+              </div>
+
+              <div
+                v-if="selectedTemplate && selectedTemplate.highlights.length > 0"
+                class="persona-traits"
+              >
+                <span class="persona-traits__label">性格特点</span>
+                <div class="persona-traits__tags">
                   <NTag
-                    v-for="highlight in template.highlights"
+                    v-for="highlight in selectedTemplate.highlights"
                     :key="highlight"
-                    size="tiny"
+                    size="small"
                     :bordered="false"
                   >
                     {{ highlight }}
                   </NTag>
-                </span>
-              </button>
+                </div>
+              </div>
             </div>
-          </NFormItem>
+          </section>
 
-          <NFormItem label="补充指令（可选）" path="extraInstructions">
-            <NInput
-              v-model:value="draft.extraInstructions"
-              type="textarea"
-              :autosize="{ minRows: 3, maxRows: 7 }"
-              maxlength="1000"
-              show-count
-              placeholder="例如：回答尽量简洁；涉及步骤时按 1、2、3 列出。"
-            />
-          </NFormItem>
+          <section class="ai-settings__section ai-settings__section--prompt">
+            <div class="ai-settings__section-heading">
+              <h3>人格提示词</h3>
+              <p>默认跟随所选模板；只有你调整后，才会保存为当前会话自己的副本。</p>
+            </div>
+
+            <NFormItem path="personaPrompt">
+              <NInput
+                v-model:value="draft.personaPrompt"
+                type="textarea"
+                :autosize="{ minRows: 5, maxRows: 10 }"
+                maxlength="4000"
+                show-count
+                placeholder="默认使用所选模板的人格提示词；只有你调整后才会保存到当前会话。"
+              />
+            </NFormItem>
+          </section>
         </NForm>
 
         <NAlert v-if="validationError" type="error" :show-icon="false">
@@ -244,30 +293,72 @@ function confirmReset(): void {
 .ai-settings {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
+}
+
+.ai-settings__form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ai-settings__section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #e4ebe7;
+  border-radius: 15px;
+  background: #fbfcfb;
+}
+
+.ai-settings__section :deep(.n-form-item) {
+  margin-bottom: 0;
+}
+
+.ai-settings__section-heading h3 {
+  margin: 0;
+  color: var(--color-text-primary, #18231d);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ai-settings__section-heading p {
+  margin: 4px 0 0;
+  color: var(--color-text-secondary, #64736b);
+  font-size: 11px;
+  line-height: 1.55;
 }
 
 .ai-settings__row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
-.persona-grid {
-  display: grid;
-  width: 100%;
-  gap: 10px;
-}
-
-.persona-card {
+.persona-picker {
   display: flex;
   width: 100%;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 7px;
-  padding: 13px 14px;
+  gap: 10px;
+}
+
+.persona-picker__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.persona-option {
+  display: flex;
+  min-width: 0;
+  min-height: 58px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
   border: 1px solid var(--color-border-subtle, #dde5df);
-  border-radius: 13px;
+  border-radius: 12px;
   background: var(--color-surface-card, #fff);
   color: var(--color-text-primary, #18231d);
   cursor: pointer;
@@ -278,34 +369,51 @@ function confirmReset(): void {
     box-shadow 150ms ease;
 }
 
-.persona-card:hover {
+.persona-option:hover {
   border-color: var(--color-border-strong, #c9d5cd);
   background: var(--color-surface-subtle, #eef4ef);
 }
 
-.persona-card--active {
+.persona-option--active {
   border-color: var(--color-brand-primary, #2f7d5b);
   background: rgb(47 125 91 / 5%);
-  box-shadow: 0 0 0 2px rgb(47 125 91 / 9%);
+  box-shadow: 0 0 0 2px rgb(47 125 91 / 8%);
 }
 
-.persona-card__header {
+.persona-option__copy {
   display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
 }
 
-.persona-card__name {
-  font-size: 13px;
+.persona-option__copy strong {
+  overflow: hidden;
+  color: currentColor;
+  font-size: 12px;
   font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.persona-card__check {
+.persona-option__copy small {
+  overflow: hidden;
+  color: var(--color-text-secondary, #64736b);
+  font-size: 10px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.persona-option--active .persona-option__copy strong {
+  color: var(--color-brand-primary, #2f7d5b);
+}
+
+.persona-option__check {
   display: grid;
-  width: 19px;
-  height: 19px;
+  width: 20px;
+  height: 20px;
+  flex: none;
   place-items: center;
   border-radius: 50%;
   background: var(--color-brand-primary, #2f7d5b);
@@ -314,16 +422,30 @@ function confirmReset(): void {
   font-weight: 700;
 }
 
-.persona-card__description {
-  color: var(--color-text-secondary, #64736b);
-  font-size: 12px;
-  line-height: 1.6;
+.persona-traits {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--color-surface-subtle, #eef4ef);
 }
 
-.persona-card__tags {
+.persona-traits__label {
+  flex: none;
+  padding-top: 2px;
+  color: var(--color-text-muted, #8a978f);
+  font-size: 10px;
+}
+
+.persona-traits__tags {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+}
+
+.ai-settings__section--prompt :deep(.n-input__textarea-el) {
+  line-height: 1.65;
 }
 
 .ai-settings__footer {
@@ -335,9 +457,17 @@ function confirmReset(): void {
 }
 
 @media (max-width: 520px) {
+  .ai-settings__section {
+    padding: 12px;
+  }
+
   .ai-settings__row {
     grid-template-columns: 1fr;
-    gap: 0;
+    gap: 12px;
+  }
+
+  .persona-picker__grid {
+    grid-template-columns: 1fr;
   }
 
   .ai-settings__footer {

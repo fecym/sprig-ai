@@ -4,7 +4,6 @@ interface MockReplyInput {
   userAlias: string
   personaKey: string
   personaName: string
-  extraInstructions: string
 }
 
 function quoteQuestion(content: string): string {
@@ -67,19 +66,21 @@ export function buildMockReply(input: MockReplyInput): string {
 
   // 性格模板 key 是后端协议值，不属于前端变量名，因此放在 Map 中作为普通字符串值。
   const openings = new Map<string, string>([
-    ['warm_companion', `${input.userAlias}，我们先不着急，一点一点把这件事理顺。`],
-    ['rational_advisor', '先给结论：这件事可以按下面的顺序推进。'],
-    ['playful_humor', '来，先把这个问题拆开，事情会清楚很多。'],
-    ['concise_professional', '建议如下：'],
+    ['gentle_sister', `${input.userAlias}，我在听。先别急，我们一点一点把这件事理顺。`],
+    ['soft_sweet', `欸，${input.userAlias}，这事儿先别自己吓自己呀，我们一起拆开看。`],
+    ['bold_straight', `行，${input.userAlias}，先把话说明白，咱一条一条捋。`],
+    ['bookish_wanderer', `${input.userAlias}，先看取舍，再看分寸；这事有它的道理。`],
+    ['cool_sister', '先给判断：这件事要收着做，重点只有两三个。'],
+    ['sharp_tongue', `先吐槽一句，${input.userAlias}，你这问题问得挺会给自己加戏。`],
+    ['sly_clever', `你嘴上说只是问问，${input.userAlias}，心里其实已经有答案了吧。`],
+    ['mature_charm', `${input.userAlias}，你不像没想法，更像还差一句有人替你把话说透。`],
   ])
-  const opening = openings.get(input.personaKey) ?? openings.get('warm_companion') ?? ''
-  const instructionNote = input.extraInstructions.trim() ? `\n\n> 已按补充要求调整回答方式。` : ''
+  const opening = openings.get(input.personaKey) ?? openings.get('gentle_sister') ?? ''
 
   return [
     opening,
     '',
     body,
-    instructionNote,
     '',
     `*当前为「${input.personaName}」演示模式，回复由 ${input.aiName} 的本地 Mock 数据生成。*`,
   ].join('\n')

@@ -173,7 +173,7 @@ async function handleRegister(): Promise<void> {
             <span class="auth-feature__icon"><MessageSquare :size="18" /></span>
             <div>
               <p class="auth-feature__title">独立会话人格</p>
-              <p class="auth-feature__description">自称、称呼、语气与补充指令按会话保存</p>
+              <p class="auth-feature__description">自称、称呼、语气与人格提示词按会话保存</p>
             </div>
           </div>
           <div class="auth-feature">

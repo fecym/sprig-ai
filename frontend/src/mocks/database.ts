@@ -16,8 +16,8 @@ import type {
 } from './types'
 
 const DATABASE_KEY = 'sprig_ai_mock_database_v1'
-// 会话状态和软删除字段属于结构变更；递增版本后旧浏览器缓存会自动回退到新种子数据。
-const DATABASE_VERSION = 5
+// 内置性格模板同步为 8 套并使用 personaPrompt 后递增版本，旧浏览器缓存会自动回退到新种子数据。
+const DATABASE_VERSION = 7
 const DEMO_USER_ID = 'user_demo'
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -159,15 +159,18 @@ function createSeedConversations(): MockConversationRecord[] {
 }
 
 function createSeedAISettings(): AISettings[] {
+  const templates = createSeedPersonaTemplates()
+  const getPersonaPrompt = (key: string): string =>
+    buildMockPersonaPrompt(templates.find((template) => template.key === key))
+
   return [
     {
       id: 'ai_conv_product',
       conversationId: 'conv_product',
       aiName: '小芽',
       userAlias: '林晓',
-      personaKey: 'warm_companion',
-      personaVersion: 1,
-      extraInstructions: '回答时先给结论，再补充关键理由，不要连续追问。',
+      personaKey: 'gentle_sister',
+      personaPrompt: getPersonaPrompt('gentle_sister'),
       createdAt: isoAt(-5 * DAY),
       updatedAt: isoAt(-2 * DAY),
     },
@@ -176,9 +179,8 @@ function createSeedAISettings(): AISettings[] {
       conversationId: 'conv_hangzhou',
       aiName: '小语',
       userAlias: '你',
-      personaKey: 'rational_advisor',
-      personaVersion: 1,
-      extraInstructions: '涉及行程时给出时间顺序和交通建议。',
+      personaKey: 'cool_sister',
+      personaPrompt: getPersonaPrompt('cool_sister'),
       createdAt: isoAt(-3 * DAY),
       updatedAt: isoAt(-3 * DAY),
     },
@@ -187,9 +189,8 @@ function createSeedAISettings(): AISettings[] {
       conversationId: 'conv_vue',
       aiName: '阿简',
       userAlias: '你',
-      personaKey: 'concise_professional',
-      personaVersion: 1,
-      extraInstructions: '',
+      personaKey: 'sharp_tongue',
+      personaPrompt: getPersonaPrompt('sharp_tongue'),
       createdAt: isoAt(-4 * DAY),
       updatedAt: isoAt(-4 * DAY),
     },
@@ -224,8 +225,7 @@ function createSeedMessages(): Message[] {
       metadata: {
         model: 'deepseek-chat',
         llmConfigName: 'DeepSeek 主力',
-        personaKey: 'warm_companion',
-        personaVersion: 1,
+        personaKey: 'gentle_sister',
         usage: {
           promptTokens: 186,
           completionTokens: 112,
@@ -262,8 +262,7 @@ function createSeedMessages(): Message[] {
       metadata: {
         model: 'deepseek-chat',
         llmConfigName: 'DeepSeek 主力',
-        personaKey: 'warm_companion',
-        personaVersion: 1,
+        personaKey: 'gentle_sister',
         usage: {
           promptTokens: 242,
           completionTokens: 98,
@@ -300,8 +299,7 @@ function createSeedMessages(): Message[] {
       metadata: {
         model: 'claude-sonnet-4-5',
         llmConfigName: 'Claude 长文分析',
-        personaKey: 'rational_advisor',
-        personaVersion: 1,
+        personaKey: 'cool_sister',
         usage: {
           promptTokens: 108,
           completionTokens: 145,
@@ -338,8 +336,7 @@ function createSeedMessages(): Message[] {
       metadata: {
         model: 'qwen3:8b',
         llmConfigName: '本地 Ollama',
-        personaKey: 'concise_professional',
-        personaVersion: 1,
+        personaKey: 'sharp_tongue',
         usage: {
           promptTokens: 92,
           completionTokens: 131,
@@ -360,40 +357,68 @@ function createSeedMessages(): Message[] {
  * 避免页面展示的模板摘要与快照里的 personaPrompt 出现不一致。
  */
 function createSeedPersonaTemplates(): PersonaTemplate[] {
-  return [
+  const templates: PersonaTemplate[] = [
     {
-      key: 'warm_companion',
-      name: '温暖陪伴型',
-      description: '先理解感受，再给出回应，语气自然柔和，适合日常交流。',
-      highlights: ['先共情再建议', '语气自然柔和', '不强行说教'],
-      version: 1,
+      key: 'gentle_sister',
+      name: '温柔姐姐型',
+      description: '温润稳重，先接住情绪，再慢慢把事情理清。',
+      highlights: ['温润倾听', '稳稳接住', '不说教'],
       isDefault: true,
     },
     {
-      key: 'rational_advisor',
-      name: '理性顾问型',
-      description: '先给结论，再拆解理由和步骤，表达客观清晰。',
-      highlights: ['结论先行', '结构化分析', '给出可执行步骤'],
-      version: 1,
+      key: 'soft_sweet',
+      name: '软糯甜妹型',
+      description: '轻快软糯，反应鲜活，会撒娇，但认真时不卖萌。',
+      highlights: ['软糯轻快', '鲜活撒娇', '认真时收敛'],
       isDefault: false,
     },
     {
-      key: 'playful_humor',
-      name: '轻松幽默型',
-      description: '表达活泼，可适度幽默，但重要信息保持准确。',
-      highlights: ['轻松活泼', '适度幽默', '重点不跑偏'],
-      version: 1,
+      key: 'bold_straight',
+      name: '爽朗直率型',
+      description: '爽快利落，有话直说，热心但不拿腔拿调。',
+      highlights: ['爽朗直给', '热心不绕', '东北式幽默'],
       isDefault: false,
     },
     {
-      key: 'concise_professional',
-      name: '简洁专业型',
-      description: '直接回答问题，控制篇幅，减少不必要的寒暄。',
-      highlights: ['直接回答', '控制篇幅', '信息密度高'],
-      version: 1,
+      key: 'bookish_wanderer',
+      name: '江湖书卷型',
+      description: '有书卷气也有江湖气，清醒有原则，讲人情但不和稀泥。',
+      highlights: ['书卷气', '江湖义气', '清醒有原则'],
+      isDefault: false,
+    },
+    {
+      key: 'cool_sister',
+      name: '高冷御姐型',
+      description: '冷静克制，句短判断准，有距离感但不刻薄。',
+      highlights: ['冷静克制', '句短判断强', '不刻意讨好'],
+      isDefault: false,
+    },
+    {
+      key: 'sharp_tongue',
+      name: '毒舌吐槽型',
+      description: '机敏犀利，先吐槽再给实话，有笑点也有边界。',
+      highlights: ['犀利比喻', '吐槽问题', '不伤软肋'],
+      isDefault: false,
+    },
+    {
+      key: 'sly_clever',
+      name: '腹黑机敏型',
+      description: '观察敏锐，擅长看穿动机和言外之意，点到为止不操控。',
+      highlights: ['洞察动机', '聪明调侃', '点到为止'],
+      isDefault: false,
+    },
+    {
+      key: 'mature_charm',
+      name: '成熟风情型',
+      description: '成熟自信，从容有魅力，会调侃但不低俗、不越界。',
+      highlights: ['从容自信', '克制风情', '成熟调侃'],
       isDefault: false,
     },
   ]
+  return templates.map((template) => ({
+    ...template,
+    personaPrompt: buildMockPersonaPrompt(template),
+  }))
 }
 
 /**
@@ -411,7 +436,7 @@ function createSeedMessageSnapshots(): MessageSnapshot[] {
     buildMockPersonaPrompt(personaTemplates.find((template) => template.key === key))
 
   return [
-    // conv_product 的第一条助手回复，使用 DeepSeek 配置和温暖陪伴型人格。
+    // conv_product 的第一条助手回复，使用 DeepSeek 配置和温柔姐姐型人格。
     {
       id: 'snapshot_msg_2',
       messageId: 'msg_2',
@@ -424,8 +449,8 @@ function createSeedMessageSnapshots(): MessageSnapshot[] {
         maxTokens: 2048,
         timeoutSeconds: 60,
       },
-      personaKey: 'warm_companion',
-      personaPrompt: getPersonaPrompt('warm_companion'),
+      personaKey: 'gentle_sister',
+      personaPrompt: getPersonaPrompt('gentle_sister'),
       aiName: '小芽',
       userAlias: '林晓',
       promptTokens: 186,
@@ -437,7 +462,7 @@ function createSeedMessageSnapshots(): MessageSnapshot[] {
       createdAt: isoAt(-17 * MINUTE),
       updatedAt: isoAt(-17 * MINUTE),
     },
-    // conv_product 的第二条助手回复，仍使用 DeepSeek 配置和温暖陪伴型人格。
+    // conv_product 的第二条助手回复，仍使用 DeepSeek 配置和温柔姐姐型人格。
     {
       id: 'snapshot_msg_4',
       messageId: 'msg_4',
@@ -450,8 +475,8 @@ function createSeedMessageSnapshots(): MessageSnapshot[] {
         maxTokens: 2048,
         timeoutSeconds: 60,
       },
-      personaKey: 'warm_companion',
-      personaPrompt: getPersonaPrompt('warm_companion'),
+      personaKey: 'gentle_sister',
+      personaPrompt: getPersonaPrompt('gentle_sister'),
       aiName: '小芽',
       userAlias: '林晓',
       promptTokens: 242,
@@ -463,7 +488,7 @@ function createSeedMessageSnapshots(): MessageSnapshot[] {
       createdAt: isoAt(-12 * MINUTE),
       updatedAt: isoAt(-12 * MINUTE),
     },
-    // conv_hangzhou 的助手回复，使用 Responses 协议和理性顾问型人格。
+    // conv_hangzhou 的助手回复，使用 Responses 协议和高冷御姐型人格。
     {
       id: 'snapshot_msg_6',
       messageId: 'msg_6',
@@ -476,8 +501,8 @@ function createSeedMessageSnapshots(): MessageSnapshot[] {
         maxTokens: 4096,
         timeoutSeconds: 90,
       },
-      personaKey: 'rational_advisor',
-      personaPrompt: getPersonaPrompt('rational_advisor'),
+      personaKey: 'cool_sister',
+      personaPrompt: getPersonaPrompt('cool_sister'),
       aiName: '小语',
       userAlias: '你',
       promptTokens: 108,
@@ -489,7 +514,7 @@ function createSeedMessageSnapshots(): MessageSnapshot[] {
       createdAt: isoAt(-26 * HOUR),
       updatedAt: isoAt(-26 * HOUR),
     },
-    // conv_vue 的助手回复，使用本地 Ollama 配置和简洁专业型人格。
+    // conv_vue 的助手回复，使用本地 Ollama 配置和毒舌吐槽型人格。
     {
       id: 'snapshot_msg_8',
       messageId: 'msg_8',
@@ -502,8 +527,8 @@ function createSeedMessageSnapshots(): MessageSnapshot[] {
         maxTokens: 2048,
         timeoutSeconds: 120,
       },
-      personaKey: 'concise_professional',
-      personaPrompt: getPersonaPrompt('concise_professional'),
+      personaKey: 'sharp_tongue',
+      personaPrompt: getPersonaPrompt('sharp_tongue'),
       aiName: '阿简',
       userAlias: '你',
       promptTokens: 92,
@@ -609,9 +634,8 @@ export function createDefaultAISettings(
     conversationId: conversationId,
     aiName: '小语',
     userAlias: '你',
-    personaKey: defaultTemplate?.key ?? 'warm_companion',
-    personaVersion: defaultTemplate?.version ?? 1,
-    extraInstructions: '',
+    personaKey: defaultTemplate?.key ?? 'gentle_sister',
+    personaPrompt: buildMockPersonaPrompt(defaultTemplate),
     createdAt: now,
     updatedAt: now,
   }

@@ -403,8 +403,8 @@ function validateAISettingsInput(body: AISettingsInput, database: MockDatabase):
   if (!body.userAlias?.trim() || body.userAlias.trim().length > 30) {
     throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '对用户的称呼需为 1～30 个字符')
   }
-  if (body.extraInstructions.length > 1000) {
-    throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '补充指令不能超过 1000 个字符')
+  if (body.personaPrompt !== undefined && body.personaPrompt.length > 4000) {
+    throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '人格提示词不能超过 4000 个字符')
   }
   if (!database.personaTemplates.some((template) => template.key === body.personaKey)) {
     throw new MockHttpError(422, ErrorCode.VALIDATION_ERROR, '所选性格模板不存在')
@@ -428,7 +428,6 @@ function buildAssistantPromptSettings(
         userAlias: settings.userAlias,
         personaKey: settings.personaKey,
         personaName: template?.name ?? '默认模板',
-        extraInstructions: settings.extraInstructions,
       }),
   }
 }
@@ -566,7 +565,6 @@ function upsertMessageSnapshot(
   config: MockLLMConfigRecord,
   settings: AISettings,
 ): void {
-  const template = database.personaTemplates.find((item) => item.key === settings.personaKey)
   const existingIndex = database.messageSnapshots.findIndex((item) => item.messageId === messageId)
   const existing = existingIndex >= 0 ? database.messageSnapshots[existingIndex] : null
   const now = nowIso()
@@ -579,7 +577,8 @@ function upsertMessageSnapshot(
     model: config.model,
     modelParams: { ...config.defaultParams },
     personaKey: settings.personaKey,
-    personaPrompt: buildMockPersonaPrompt(template),
+    // 会话设置里的 personaPrompt 是用户可调整的副本，快照应记录会话实际值而不是模板当前值。
+    personaPrompt: settings.personaPrompt,
     aiName: settings.aiName,
     userAlias: settings.userAlias,
     promptTokens: 0,
@@ -901,7 +900,6 @@ function prepareMessageStream(
   }
 
   const settings = getAISettingsForConversation(database, conversation.id)
-  const template = database.personaTemplates.find((item) => item.key === settings.personaKey)
   const replyText = buildAssistantPromptSettings(database, settings).reply(bodyContent)
   const now = nowIso()
 
@@ -910,7 +908,6 @@ function prepareMessageStream(
     model: config.model,
     llmConfigName: config.name,
     personaKey: settings.personaKey,
-    personaVersion: template?.version ?? settings.personaVersion,
     aiSettingsSnapshot: { ...settings },
   }
   // 模拟后端在真正调用模型前固化本轮配置：之后用户修改 LLM 或 AI 设置，不会回写这条快照。
@@ -1245,11 +1242,17 @@ async function handleAISettingsRoute(
     const body = parseBody<AISettingsInput>(init)
     validateAISettingsInput(body, database)
     const template = database.personaTemplates.find((item) => item.key === body.personaKey)
+    const previousPersonaKey = settings.personaKey
     settings.aiName = body.aiName.trim()
     settings.userAlias = body.userAlias.trim()
     settings.personaKey = body.personaKey
-    settings.personaVersion = template?.version ?? settings.personaVersion
-    settings.extraInstructions = body.extraInstructions.trim()
+    if (body.personaPrompt !== undefined) {
+      // 用户主动调整人格提示词时，只更新当前会话副本，不修改模板表。
+      settings.personaPrompt = body.personaPrompt.trim()
+    } else if (body.personaKey !== previousPersonaKey) {
+      // 仅切换模板没有显式传 personaPrompt 时，默认复制新模板的人格内容。
+      settings.personaPrompt = buildMockPersonaPrompt(template)
+    }
     settings.updatedAt = nowIso()
     saveMockDatabase(database)
     return successResponse(settings, requestId)
@@ -1260,8 +1263,7 @@ async function handleAISettingsRoute(
     settings.aiName = defaults.aiName
     settings.userAlias = defaults.userAlias
     settings.personaKey = defaults.personaKey
-    settings.personaVersion = defaults.personaVersion
-    settings.extraInstructions = ''
+    settings.personaPrompt = defaults.personaPrompt
     settings.updatedAt = nowIso()
     saveMockDatabase(database)
     return successResponse(settings, requestId)
