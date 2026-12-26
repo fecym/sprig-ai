@@ -21,7 +21,8 @@ class LLMDefaultParams:
     """运行时使用的模型生成参数。"""
 
     temperature: float | None = 0.7
-    max_tokens: int = 2048
+    # 单次生成上限，包含推理模型产生的 reasoning token；不是预扣额度。
+    max_tokens: int = 8192
     top_p: float | None = None
     timeout_seconds: int = 60
 

@@ -55,6 +55,14 @@ def test_build_llm_runtime_config_converts_non_secret_fields() -> None:
     assert not hasattr(runtime, "api_key")
 
 
+def test_build_llm_runtime_config_uses_reasoning_safe_default_max_tokens() -> None:
+    """旧配置缺少 max_tokens 时，应补成能容纳推理过程的 8192 默认上限。"""
+    config = make_config(default_params={"temperature": 0.7})
+    runtime = build_llm_runtime_config(config)
+
+    assert runtime.default_params.max_tokens == 8192
+
+
 def test_build_llm_runtime_config_rejects_invalid_protocol() -> None:
     with pytest.raises(AppError) as exc_info:
         build_llm_runtime_config(make_config(protocol="unknown"))

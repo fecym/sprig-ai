@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Save } from '@lucide/vue'
+import { Info, Save } from '@lucide/vue'
 import {
   NAlert,
   NButton,
@@ -11,6 +11,7 @@ import {
   NInputNumber,
   NSelect,
   NSwitch,
+  NTooltip,
   type FormInst,
   type FormRules,
   type SelectOption,
@@ -42,7 +43,7 @@ const form = reactive({
   apiKey: '',
   clearApiKey: false,
   temperature: 0.7 as number | null,
-  maxTokens: 2048 as number | null,
+  maxTokens: 8192 as number | null,
   timeoutSeconds: 60 as number | null,
   maxContextTokens: 64_000 as number | null,
   isDefault: false,
@@ -113,7 +114,7 @@ function syncForm(): void {
   form.apiKey = ''
   form.clearApiKey = false
   form.temperature = config?.defaultParams.temperature ?? 0.7
-  form.maxTokens = config?.defaultParams.maxTokens ?? 2048
+  form.maxTokens = config?.defaultParams.maxTokens ?? 8192
   form.timeoutSeconds = config?.defaultParams.timeoutSeconds ?? 60
   form.maxContextTokens = config?.maxContextTokens ?? 64_000
   form.isDefault = config?.isDefault ?? false
@@ -161,14 +162,14 @@ async function handleSubmit(): Promise<void> {
     return
   }
 
-  const maxTokens = Math.round(form.maxTokens ?? 2048)
+  const maxTokens = Math.round(form.maxTokens ?? 8192)
   const temperature = Number((form.temperature ?? 0.7).toFixed(2))
   if (temperature < 0 || temperature > 2) {
     validationError.value = 'Temperature 必须在 0 到 2 之间'
     return
   }
   if (maxTokens < 1) {
-    validationError.value = '最大输出 Token 必须大于 0'
+    validationError.value = '最大生成 Token 必须大于 0'
     return
   }
   validationError.value = ''
@@ -274,7 +275,26 @@ async function handleSubmit(): Promise<void> {
               />
             </NFormItem>
 
-            <NFormItem label="最大输出 Token">
+            <NFormItem>
+              <template #label>
+                <span class="config-form__label-with-tip">
+                  最大生成 Token
+                  <NTooltip trigger="hover" placement="top">
+                    <template #trigger>
+                      <button
+                        type="button"
+                        class="config-form__tip-button"
+                        aria-label="查看最大生成 Token 说明"
+                        @click.stop
+                      >
+                        <Info :size="13" />
+                      </button>
+                    </template>
+                    仅作为单次生成上限，不会预扣额度；该值包含模型的推理 token，推理模型建议不低于
+                    8192。
+                  </NTooltip>
+                </span>
+              </template>
               <NInputNumber
                 v-model:value="form.maxTokens"
                 :min="1"
@@ -361,6 +381,39 @@ async function handleSubmit(): Promise<void> {
 
 .config-form__grid--three {
   grid-template-columns: repeat(3, 1fr);
+}
+
+/* 提示图标紧跟字段标题，完整说明放进 Tooltip，避免常驻文案把三列表单撑高。 */
+.config-form__label-with-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  /* 三列表单宽度有限，标题必须保持单行；含推理的说明放到 Tooltip 中展示。 */
+  white-space: nowrap;
+}
+
+.config-form__tip-button {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text-muted, #8a978f);
+  cursor: help;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.config-form__tip-button:hover,
+.config-form__tip-button:focus-visible {
+  background: var(--color-brand-soft, #e5f2eb);
+  color: var(--color-brand-primary, #2f7d5b);
+  outline: none;
 }
 
 .config-form__hint {

@@ -10,7 +10,8 @@ from app.schemas.common import CamelModel
 
 class DefaultParams(CamelModel):
     temperature: float = Field(0.7, ge=0, le=2)
-    max_tokens: int = Field(2048, ge=1)
+    # 推理模型的 reasoning token 也计入该上限；8192 能避免简单请求被思考过程占满。
+    max_tokens: int = Field(8192, ge=1)
     top_p: float | None = Field(default=None, ge=0, le=1)
     timeout_seconds: int = Field(60, ge=1)
 

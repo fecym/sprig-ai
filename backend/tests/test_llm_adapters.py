@@ -71,6 +71,8 @@ async def test_chat_completions_adapter_builds_protocol_payload() -> None:
     assert completions.payload["max_tokens"] == 1024
     assert completions.payload["top_p"] == 0.9
     assert completions.payload["stream"] is False
+    # stream_options 只属于流式请求，非流式 complete 不应携带。
+    assert "stream_options" not in completions.payload
     assert "temperature" not in completions.payload
 
     assert result.content == "hello"
@@ -141,6 +143,8 @@ async def test_chat_completions_adapter_stream_yields_normalized_events() -> Non
     ]
 
     assert completions.payload["stream"] is True
+    # 不主动要求 include_usage 时，多数兼容厂商的流式 chunk 不会返回 token 用量。
+    assert completions.payload["stream_options"] == {"include_usage": True}
     assert events[0] == LLMTextDelta(text="你")
     assert events[1] == LLMTextDelta(text="好")
     assert events[2] == LLMUsage(input_tokens=8, output_tokens=2)

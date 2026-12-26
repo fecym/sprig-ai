@@ -46,6 +46,11 @@ class ChatCompletionsAdapter:
             "stream": stream,
             "max_tokens": max_tokens,
         }
+        # OpenAI Chat Completions 流式响应默认不返回 usage。
+        # 显式要求 include_usage 后，兼容该协议的厂商会在流末尾发送一个 choices 为空、
+        # usage 非空的 chunk，上层才能把 prompt/completion token 写入消息和快照。
+        if stream:
+            payload["stream_options"] = {"include_usage": True}
         # 部分模型不支持 temperature，未配置时完全不发送该字段。
         if temperature is not None:
             payload["temperature"] = temperature
@@ -87,7 +92,6 @@ class ChatCompletionsAdapter:
             )
 
             async for chunk in stream:
-                logger.debug("Chat Completions 流式响应: %s", chunk)
                 # 返回结果如下：常见字段
                 # ChatCompletionChunk(
                 #     choices=[
