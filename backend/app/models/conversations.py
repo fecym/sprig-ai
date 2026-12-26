@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from enum import StrEnum
 from uuid import UUID, uuid4
 
 from sqlalchemy import ForeignKey, Index, String, Uuid
@@ -10,7 +11,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 from app.db.types import UTCDateTime
-from enum import StrEnum
 
 
 class ConversationStatus(StrEnum):
@@ -48,10 +48,14 @@ class Conversations(Base):
         String(20),
         nullable=False,
         comment="会话状态: active/archived/deleted",
-        default=ConversationStatus.active.value
+        default=ConversationStatus.active.value,
     )
 
-    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True, comment="软删除时间")
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        UTCDateTime,
+        nullable=True,
+        comment="软删除时间",
+    )
 
     last_message_at: Mapped[datetime | None] = mapped_column(
         UTCDateTime,
