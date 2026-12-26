@@ -42,6 +42,41 @@ class LlmConfigsService:
         result = await self.db.execute(query)
         return list(result.scalars().all())
 
+    async def get_default_llm_config(self, user_id: UUID) -> LlmConfigs:
+        query = select(LlmConfigs).where(
+            LlmConfigs.user_id == user_id,
+            LlmConfigs.is_default.is_(True),
+            LlmConfigs.enabled.is_(True),
+        )
+        result = await self.db.execute(query)
+        llm_conf = result.scalar_one_or_none()
+        if not llm_conf:
+            raise AppError(
+                code=ErrorCode.RESOURCE_NOT_FOUND,
+                message="用户没有启用的 LLM 配置",
+            )
+        return llm_conf
+
+    async def get_llm_config_for_chat(
+        self,
+        llm_config_id: UUID,
+        user_id: UUID,
+    ) -> LlmConfigs:
+        """查询可用于发起聊天的模型配置，同时校验归属和启用状态。"""
+        query = select(LlmConfigs).where(
+            LlmConfigs.id == llm_config_id,
+            LlmConfigs.user_id == user_id,
+            LlmConfigs.enabled.is_(True),
+        )
+        result = await self.db.execute(query)
+        llm_config = result.scalar_one_or_none()
+        if llm_config is None:
+            raise AppError(
+                code=ErrorCode.LLM_CONFIG_INVALID,
+                message="当前会话没有可用的 LLM 配置",
+            )
+        return llm_config
+
     async def create_llm_config(
         self,
         payload: CreateLLMConfigRequest,

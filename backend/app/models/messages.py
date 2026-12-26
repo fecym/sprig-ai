@@ -125,11 +125,17 @@ class Message(Base):
 
 
 class MessageSnapshot(Base):
-    """助手消息生成快照，一条助手消息最多对应一条快照。"""
+    """助手消息生成快照，一条助手消息最多对应一条快照。
+
+    快照不冗余保存 user_id 和 conversation_id，因为消息已经绑定会话，会话又绑定用户。
+    查询时通过 message_id -> messages.conversation_id -> conversations.user_id 即可完成归属校验，
+    避免在多处重复保存同一份归属关系。
+    """
 
     __tablename__ = "message_snapshots"
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    # message_id 唯一，表示快照与助手消息一对一；这也是快照详情接口唯一的定位参数。
     message_id: Mapped[UUID] = mapped_column(
         ForeignKey("messages.id", ondelete="CASCADE"),
         nullable=False,
@@ -183,6 +189,7 @@ class MessageSnapshot(Base):
         nullable=True,
         comment="生成时的用户称呼快照",
     )
+    # 以下用量和终态字段在生成完成、失败、取消或中断时回填。
     prompt_tokens: Mapped[int] = mapped_column(
         Integer,
         nullable=False,

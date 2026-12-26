@@ -22,9 +22,12 @@ from app.core.errors import AppError, ErrorCode
 from app.core.security import decode_access_token
 from app.db.session import get_db_session
 from app.models.user import User, UserToken
+from app.services.chat_service import ChatService
 from app.services.conversations_service import ConversationsService
 from app.services.llm_configs_service import LlmConfigsService
+from app.services.messages_service import MessagesService
 from app.services.persona_templates_service import PersonaTemplatesService
+from app.services.snapshot_service import SnapshotService
 from app.services.user import UserService
 from app.utils.date import utc_now
 
@@ -150,9 +153,47 @@ PersonaTemplatesServiceDep = Annotated[
 ]
 
 
-def get_conversations_service(db: DbSession) -> ConversationsService:
+def get_conversations_service(
+    db: DbSession,
+) -> ConversationsService:
     """为每个请求构造 ConversationsService。"""
     return ConversationsService(db)
 
 
 ConversationsServiceDep = Annotated[ConversationsService, Depends(get_conversations_service)]
+
+
+def get_chat_service(
+    db: DbSession,
+    llm_configs_service: LlmConfigsServiceDep,
+    persona_templates_service: PersonaTemplatesServiceDep,
+    conversations_service: ConversationsServiceDep,
+) -> ChatService:
+    """为每个请求构造 ChatService，所有 Service 共享同一请求级 AsyncSession。"""
+    return ChatService(
+        db=db,
+        llm_configs_service=llm_configs_service,
+        persona_templates_service=persona_templates_service,
+        conversations_service=conversations_service,
+    )
+
+
+ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
+
+
+def get_messages_service(
+    db: DbSession,
+) -> MessagesService:
+    """为每个请求构造 MessagesService。"""
+    return MessagesService(db)
+
+
+MessagesServiceDep = Annotated[MessagesService, Depends(get_messages_service)]
+
+
+def get_snapshot_service(db: DbSession) -> SnapshotService:
+    """为每个请求构造 SnapshotService。"""
+    return SnapshotService(db)
+
+
+SnapshotServiceDep = Annotated[SnapshotService, Depends(get_snapshot_service)]
