@@ -5,6 +5,7 @@ import { computed, ref } from 'vue'
 
 import { renderMarkdown } from '@/features/chat/markdown'
 import type { Message } from '@/types/models'
+import { getFinishReasonMeta } from '@/utils/finish-reason'
 import { formatMessageTime } from '@/utils/format'
 
 const props = defineProps<{
@@ -20,7 +21,7 @@ const emit = defineEmits<{
    * 请求查看当前助手消息的快照。
    *
    * 消息项只上报 messageId，不直接依赖 router，也不请求快照接口；
-   * 跳转和按会话/消息 ID 查询由聊天页与快照页分别负责，避免组件承担导航和接口职责。
+   * 弹窗打开和按消息 ID 查询由聊天页与快照弹窗分别负责，避免消息组件承担接口职责。
    */
   viewSnapshot: [messageId: string]
 }>()
@@ -46,6 +47,81 @@ const messageTime = computed(() =>
 const canRetry = computed(
   () =>
     !props.activeStreaming && ['failed', 'canceled', 'interrupted'].includes(props.message.status),
+)
+const hasAssistantContent = computed(() => props.message.content.trim().length > 0)
+const finishReasonMeta = computed(() => getFinishReasonMeta(props.message.metadata.finishReason))
+const isAbnormalCompleted = computed(
+  () =>
+    isAssistant.value && props.message.status === 'completed' && finishReasonMeta.value.isAbnormal,
+)
+
+interface EmptyAssistantResult {
+  tone: 'warning' | 'error'
+  title: string
+  description: string
+}
+
+/**
+ * 助手消息已经进入终态但没有正文时，给出明确原因，避免气泡里只剩一块空白。
+ *
+ * 正常结束但内容为空、长度截断、内容过滤和中断都会进入这里；
+ * 如果用户消息没有正文，则不会走到该分支。
+ */
+const emptyAssistantResult = computed<EmptyAssistantResult | null>(() => {
+  if (!isAssistant.value || isStreaming.value || hasAssistantContent.value) {
+    return null
+  }
+
+  if (props.message.status === 'failed') {
+    return {
+      tone: 'error',
+      title: '回复生成失败',
+      description: '模型在返回正文前就失败了，可以稍后重试或查看快照排查。',
+    }
+  }
+
+  if (props.message.status === 'canceled') {
+    return {
+      tone: 'warning',
+      title: '未生成正文',
+      description: '本次生成在返回正文前被主动停止。',
+    }
+  }
+
+  if (props.message.status === 'interrupted') {
+    return {
+      tone: 'warning',
+      title: '未生成正文',
+      description: '生成在返回正文前被中断，可以重新尝试。',
+    }
+  }
+
+  if (props.message.status === 'pending' || props.message.status === 'streaming') {
+    return {
+      tone: 'warning',
+      title: '生成状态异常',
+      description: '消息仍停留在生成中状态，但没有可展示的正文，可以刷新会话后重试。',
+    }
+  }
+
+  if (finishReasonMeta.value.isAbnormal) {
+    return {
+      tone: 'warning',
+      title: finishReasonMeta.value.label,
+      description: finishReasonMeta.value.description,
+    }
+  }
+
+  return {
+    tone: 'warning',
+    title: '模型未返回正文',
+    description: '本次生成已经结束，但响应内容为空，可以查看快照排查原因。',
+  }
+})
+
+// 有部分正文但结束原因异常时，在正文下面补一条截断/过滤提示，而不是只展示半截回答。
+const showFinishNotice = computed(
+  () => isAssistant.value && hasAssistantContent.value && isAbnormalCompleted.value,
 )
 /**
  * 是否展示“查看快照”入口。
@@ -92,7 +168,10 @@ async function copyContent(): Promise<void> {
     class="chat-message"
     :class="[
       isAssistant ? 'chat-message--assistant' : 'chat-message--user',
-      { 'chat-message--error': message.status === 'failed' },
+      {
+        'chat-message--error': message.status === 'failed',
+        'chat-message--warning': isAbnormalCompleted,
+      },
     ]"
   >
     <div class="chat-message__avatar" aria-hidden="true">
@@ -111,7 +190,7 @@ async function copyContent(): Promise<void> {
         <span v-if="messageTime" class="chat-message__time">{{ messageTime }}</span>
         <!--
           查看入口直接放在助手消息头部，避免被模型名、token 等底部信息淹没。
-          快照由后端维护，这里只触发路由跳转，不发起任何创建快照的请求。
+          快照由后端维护，这里只上报消息 ID 打开弹窗，不发起任何创建快照的请求。
         -->
         <button
           v-if="canViewSnapshot"
@@ -126,7 +205,29 @@ async function copyContent(): Promise<void> {
       </div>
 
       <div class="chat-message__bubble">
-        <div v-if="isAssistant" class="chat-message__markdown" v-html="renderedAssistantContent" />
+        <template v-if="isAssistant">
+          <div
+            v-if="hasAssistantContent"
+            class="chat-message__markdown"
+            v-html="renderedAssistantContent"
+          />
+          <div
+            v-else-if="emptyAssistantResult"
+            class="chat-message__empty-result"
+            :class="`chat-message__empty-result--${emptyAssistantResult.tone}`"
+          >
+            <CircleAlert :size="18" />
+            <div>
+              <strong>{{ emptyAssistantResult.title }}</strong>
+              <p>{{ emptyAssistantResult.description }}</p>
+            </div>
+          </div>
+
+          <div v-if="showFinishNotice" class="chat-message__finish-notice">
+            <CircleAlert :size="15" />
+            <span>{{ finishReasonMeta.description }}</span>
+          </div>
+        </template>
         <p v-else class="chat-message__text">{{ message.content }}</p>
 
         <span
@@ -145,7 +246,7 @@ async function copyContent(): Promise<void> {
         <span v-if="message.metadata.usage?.totalTokens">
           {{ message.metadata.usage.totalTokens }} tokens
         </span>
-        <NTooltip trigger="hover">
+        <NTooltip v-if="hasAssistantContent" trigger="hover">
           <template #trigger>
             <button
               type="button"
@@ -264,9 +365,62 @@ async function copyContent(): Promise<void> {
   background: rgb(196 75 75 / 4%);
 }
 
+.chat-message--warning .chat-message__bubble {
+  border-color: rgb(184 119 33 / 28%);
+  background: rgb(184 119 33 / 4%);
+}
+
 .chat-message__text {
   margin: 0;
   white-space: pre-wrap;
+}
+
+/* 终态消息没有正文时用结构化提示占位，避免用户只看到一块空白气泡。 */
+.chat-message__empty-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: var(--color-text-secondary, #64736b);
+}
+
+.chat-message__empty-result > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--color-warning, #b87721);
+}
+
+.chat-message__empty-result--error > svg {
+  color: var(--color-error, #c44b4b);
+}
+
+.chat-message__empty-result strong {
+  display: block;
+  color: var(--color-text-primary, #18231d);
+  font-size: 13px;
+}
+
+.chat-message__empty-result p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+/* 有部分正文但未能正常结束时，提示放在正文之后，避免把半截回答伪装成完整结果。 */
+.chat-message__finish-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed rgb(184 119 33 / 35%);
+  color: var(--color-warning, #b87721);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.chat-message__finish-notice svg {
+  flex: none;
+  margin-top: 2px;
 }
 
 .chat-message__markdown {
