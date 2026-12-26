@@ -1273,17 +1273,17 @@ async function handleAISettingsRoute(
 }
 
 /**
- * 查询当前用户的快照列表（只读）。
+ * 查询当前用户的快照列表和详情（只读）。
  *
- * message_snapshots 表本身不保存 conversationId 和会话标题，因此 Mock 服务像真实后端一样：
- * 1. 先通过 snapshot.messageId 找到助手消息；
- * 2. 再通过 message.conversationId 找到会话，并校验 userId 是否属于当前登录用户；
- * 3. 组合出列表项需要的 conversationId、conversationTitle、messagePreview 和 messageStatus；
- * 4. 按快照创建时间倒序分页返回。
+ * message_snapshots 表本身不保存 userId、conversationId 和会话标题，因此 Mock 服务像真实后端一样：
+ * 1. 列表通过 snapshot.messageId 找到助手消息，再通过 message.conversationId 找到会话并校验归属；
+ * 2. 详情只按全局唯一的 messageId 定位，但仍反查消息所属会话做用户归属和软删除校验；
+ * 3. 列表组合 conversationId、conversationTitle、messagePreview 和 messageStatus 后返回；
+ * 4. 列表按快照创建时间倒序，使用 page/size 页码分页并返回 { total, list }。
  *
  * 该接口只读，不接受任何写操作；快照仍由生成流程在 Mock 后端内部自动维护。
  */
-async function handleSnapshotListRoute(
+async function handleSnapshotRoutes(
   segments: string[],
   method: string,
   init: RequestInit | undefined,
@@ -1291,14 +1291,48 @@ async function handleSnapshotListRoute(
   database: MockDatabase,
   requestId: string,
 ): Promise<Response | null> {
-  if (segments[0] !== 'message-snapshots' || segments.length !== 1 || method !== 'GET') {
+  if (
+    segments[0] !== 'message-snapshots' ||
+    method !== 'GET' ||
+    (segments.length !== 1 && segments.length !== 2)
+  ) {
     return null
   }
 
   const user = requireAuth(database, init)
-  const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 20, 1), 100)
-  const cursorValue = Number(url.searchParams.get('cursor'))
-  const start = Number.isFinite(cursorValue) && cursorValue >= 0 ? cursorValue : 0
+
+  // 详情接口只接收 messageId，会话归属由 Mock 后端反查，不接受前端传入会话 ID。
+  if (segments.length === 2) {
+    const messageId = decodeURIComponent(segments[1])
+    const message = database.messages.find(
+      (item) => item.id === messageId && item.role === 'assistant',
+    )
+    if (!message) {
+      throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, '消息快照不存在')
+    }
+
+    const conversation = database.conversations.find(
+      (item) =>
+        item.id === message.conversationId &&
+        item.userId === user.id &&
+        item.status !== 'deleted' &&
+        item.deletedAt === null,
+    )
+    // 对不属于当前用户、已软删除或不存在的会话统一返回 404，避免泄露其他用户的数据是否存在。
+    if (!conversation) {
+      throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, '消息快照不存在')
+    }
+
+    const snapshot = database.messageSnapshots.find((item) => item.messageId === message.id)
+    if (!snapshot) {
+      throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, '消息快照不存在')
+    }
+    return successResponse(snapshot, requestId)
+  }
+
+  const page = Math.max(Number(url.searchParams.get('page')) || 1, 1)
+  const size = Math.min(Math.max(Number(url.searchParams.get('size')) || 20, 1), 100)
+  const start = (page - 1) * size
 
   const rows: MessageSnapshotListItem[] = []
   for (const snapshot of database.messageSnapshots) {
@@ -1340,9 +1374,8 @@ async function handleSnapshotListRoute(
   rows.sort(
     (left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime(),
   )
-  const items = rows.slice(start, start + limit)
-  const nextCursor = start + limit < rows.length ? String(start + limit) : null
-  return successResponse({ items: items, nextCursor: nextCursor }, requestId)
+  const list = rows.slice(start, start + size)
+  return successResponse({ total: rows.length, list: list }, requestId)
 }
 
 interface MockMessageSendBody {
@@ -1525,32 +1558,6 @@ async function handleMessageRoutes(
 
   const user = requireAuth(database, init)
   const conversation = getConversationForUser(database, user, decodeURIComponent(segments[1]))
-
-  /**
-   * 查看单条助手消息的快照。
-   *
-   * 这是只读 GET 接口，快照完全由 Mock 后端在生成过程中维护：
-   * 1. requireAuth 和 getConversationForUser 已经确认当前用户拥有该会话；
-   * 2. 再确认 messageId 属于当前会话且角色为 assistant，防止跨会话或读取用户消息；
-   * 3. 最后按 messageId 查唯一快照，不存在时返回统一 404，而不是返回空对象。
-   */
-  if (segments.length === 5 && method === 'GET' && segments[4] === 'snapshot') {
-    const messageId = decodeURIComponent(segments[3])
-    const message = database.messages.find(
-      (item) =>
-        item.id === messageId &&
-        item.conversationId === conversation.id &&
-        item.role === 'assistant',
-    )
-    if (!message) {
-      throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, '助手消息不存在')
-    }
-    const snapshot = database.messageSnapshots.find((item) => item.messageId === message.id)
-    if (!snapshot) {
-      throw new MockHttpError(404, ErrorCode.RESOURCE_NOT_FOUND, '该消息暂无快照记录')
-    }
-    return successResponse(snapshot, requestId)
-  }
 
   if (segments.length === 3 && method === 'GET') {
     const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 100)
@@ -1783,7 +1790,7 @@ async function routeRequest(
     return aiSettingsResponse
   }
 
-  const snapshotListResponse = await handleSnapshotListRoute(
+  const snapshotResponse = await handleSnapshotRoutes(
     segments,
     method,
     init,
@@ -1791,8 +1798,8 @@ async function routeRequest(
     database,
     requestId,
   )
-  if (snapshotListResponse) {
-    return snapshotListResponse
+  if (snapshotResponse) {
+    return snapshotResponse
   }
 
   const chatStreamResponse = await handleChatStreamRoute(

@@ -2,13 +2,7 @@ import { getAuthBridge } from './auth-bridge'
 import { ErrorCode, isAuthSessionErrorCode } from './error-codes'
 import { ApiError, requestData, type ApiResponse } from './http'
 import { streamSse } from './stream'
-import type {
-  Conversation,
-  Message,
-  MessageSnapshot,
-  MessageUsage,
-  Paginated,
-} from '@/types/models'
+import type { Conversation, Message, MessageUsage, Paginated } from '@/types/models'
 
 export interface SendMessagePayload {
   clientMessageId: string
@@ -184,20 +178,6 @@ export const messagesApi = {
     return requestData<Message>(
       `conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/cancel`,
       { method: 'POST' },
-    )
-  },
-
-  /**
-   * 查看单条助手消息的快照记录。
-   *
-   * 快照由后端在消息生成过程中自动创建和维护，前端没有“创建快照”接口。
-   * 这里只发起只读 GET 请求，并通过嵌套路径同时传递会话 ID 和消息 ID：
-   * - 后端据此校验当前用户是否拥有该会话；
-   * - 再确认消息属于该会话且角色是 assistant，避免越权读取其他消息快照。
-   */
-  getSnapshot(conversationId: string, messageId: string): Promise<MessageSnapshot> {
-    return requestData<MessageSnapshot>(
-      `conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/snapshot`,
     )
   },
 }

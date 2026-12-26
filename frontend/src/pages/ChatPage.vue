@@ -10,6 +10,7 @@ import ChatEmptyState from '@/features/chat/components/ChatEmptyState.vue'
 import ChatMessageList from '@/features/chat/components/ChatMessageList.vue'
 import ConversationSidebar from '@/features/chat/components/ConversationSidebar.vue'
 import { useChatWorkspace } from '@/features/chat/composables/useChatWorkspace'
+import MessageSnapshotModal from '@/features/snapshots/components/MessageSnapshotModal.vue'
 import { useSessionStore } from '@/stores/session'
 import type { AISettingsInput } from '@/types/models'
 import { getInitials } from '@/utils/format'
@@ -55,6 +56,10 @@ const {
 
 const aiDrawerOpen = ref(false)
 const mobileSidebarOpen = ref(false)
+
+// 快照弹窗由聊天页统一托管；消息组件只上报 messageId，不关心接口请求和弹窗状态。
+const snapshotModalVisible = ref(false)
+const snapshotMessageId = ref<string | null>(null)
 
 const userInitial = computed(() => {
   const user = sessionStore.currentUser
@@ -114,22 +119,14 @@ function handleQuickPrompt(prompt: string): void {
 }
 
 /**
- * 打开独立的消息快照页。
+ * 在当前聊天页打开消息快照弹窗。
  *
- * 这里只负责把当前会话 ID 和助手消息 ID 写入路由参数，不提前请求快照：
- * 1. 聊天页只管理聊天工作区，快照加载由目标页面自己负责；
- * 2. 目标页面刷新或直接访问路由时，仍能独立根据两个 ID 请求后端；
- * 3. 快照本身由后端生成，前端没有创建快照的写操作。
+ * 消息入口只提供 messageId；弹窗组件自己负责只读请求、加载态和异常处理。
+ * 这样查看快照不会离开当前会话，也不会打断聊天页的滚动位置和输入状态。
  */
-async function handleViewSnapshot(messageId: string): Promise<void> {
-  const conversationId = activeConversation.value?.id
-  if (!conversationId) {
-    return
-  }
-  await router.push({
-    name: 'message-snapshot',
-    params: { conversationId, messageId },
-  })
+function handleViewSnapshot(messageId: string): void {
+  snapshotMessageId.value = messageId
+  snapshotModalVisible.value = true
 }
 
 async function handleSaveAISettings(payload: AISettingsInput): Promise<void> {
@@ -322,6 +319,9 @@ async function goToLLMConfig(): Promise<void> {
       @save="handleSaveAISettings"
       @reset="resetAISettings"
     />
+
+    <!-- 快照详情作为模态层显示，关闭后继续停留在当前聊天上下文。 -->
+    <MessageSnapshotModal v-model:show="snapshotModalVisible" :message-id="snapshotMessageId" />
   </div>
 </template>
 

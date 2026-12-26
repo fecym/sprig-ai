@@ -18,7 +18,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   retry: [messageId: string]
-  /** 将单条消息的“查看快照”事件原样转发给聊天页，由聊天页统一处理路由跳转。 */
+  /** 将单条消息的“查看快照”事件原样转发给聊天页，由聊天页统一打开快照弹窗。 */
   viewSnapshot: [messageId: string]
   loadMore: []
 }>()

@@ -10,14 +10,16 @@ import {
   Sparkles,
   UserRound,
 } from '@lucide/vue'
-import { NButton, NSpin, NTag, useMessage } from 'naive-ui'
+import { NButton, NPagination, NSpin, NTag, useMessage } from 'naive-ui'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { snapshotsApi } from '@/api/snapshots'
 import { getProtocolLabel } from '@/features/llm-config/constants'
+import MessageSnapshotModal from '@/features/snapshots/components/MessageSnapshotModal.vue'
 import type { MessageSnapshotListItem } from '@/types/models'
 import { getErrorMessage } from '@/utils/error'
+import { getFinishReasonMeta } from '@/utils/finish-reason'
 import { formatDateTime } from '@/utils/format'
 
 type SnapshotTagType = 'success' | 'warning' | 'error' | 'info'
@@ -27,7 +29,7 @@ interface SnapshotStatusMeta {
   label: string
 }
 
-/** 每次加载 20 条；具体分页游标由后端返回，前端不解析游标含义。 */
+/** 快照列表采用传统页码分页，每页固定 20 条。 */
 const PAGE_SIZE = 20
 
 const router = useRouter()
@@ -36,16 +38,20 @@ const toast = useMessage()
 /**
  * 快照列表属于页面级数据，只保存在当前页面，不进入 Pinia。
  *
- * snapshots 保存后端返回的列表项；nextCursor 用于“加载更多”；
- * isLoading/loadError 控制首次加载，isLoadingMore 只控制分页按钮状态。
+ * total 用于分页组件计算总页数，currentPage 表示当前请求的页码；
+ * isLoading/loadError 控制加载与异常状态，不再使用游标分页。
  */
 const snapshots = ref<MessageSnapshotListItem[]>([])
-const nextCursor = ref<string | null>(null)
+const total = ref(0)
+const currentPage = ref(1)
 const isLoading = ref(true)
-const isLoadingMore = ref(false)
 const loadError = ref('')
 
-// 防止用户快速点击刷新/加载更多时，较慢的旧请求覆盖较新的列表结果。
+// 快照详情不再跳转新页面，而是把 messageId 交给弹窗组件自行请求和展示。
+const snapshotModalVisible = ref(false)
+const snapshotMessageId = ref<string | null>(null)
+
+// 防止快速切换页码或刷新时，较慢的旧请求覆盖新页的数据。
 let requestToken = 0
 
 /**
@@ -56,6 +62,7 @@ let requestToken = 0
  * - 消息被取消或 finishReason=canceled：已停止；
  * - 消息中断：已中断；
  * - 消息仍在 pending/streaming：生成中；
+ * - length、content_filter 等非正常结束：按具体原因显示警告；
  * - 其余有快照的终态：生成完成。
  */
 function resolveSnapshotStatus(item: MessageSnapshotListItem): SnapshotStatusMeta {
@@ -66,10 +73,15 @@ function resolveSnapshotStatus(item: MessageSnapshotListItem): SnapshotStatusMet
     return { type: 'warning', label: '已停止' }
   }
   if (item.messageStatus === 'interrupted') {
-    return { type: 'warning', label: '已中断' }
+    return { type: 'warning', label: '生成已中断' }
   }
   if (item.messageStatus === 'pending' || item.messageStatus === 'streaming') {
     return { type: 'info', label: '生成中' }
+  }
+
+  const finishMeta = getFinishReasonMeta(item.finishReason)
+  if (finishMeta.isAbnormal) {
+    return { type: finishMeta.tone, label: finishMeta.label }
   }
   return { type: 'success', label: '生成完成' }
 }
@@ -91,10 +103,17 @@ function formatPersona(item: MessageSnapshotListItem): string {
   return item.aiName || item.userAlias || item.personaKey || '未记录'
 }
 
-/** 列表只展示正文摘要；完整消息仍属于聊天页，不在快照列表中重复加载。 */
+/** 列表只展示正文摘要；空正文时优先展示异常结束原因，避免列表只写“暂无正文”。 */
 function formatMessagePreview(item: MessageSnapshotListItem): string {
   const preview = item.messagePreview.trim()
-  return preview || '这条消息暂时没有可展示的正文内容'
+  if (preview && preview !== '暂无正文内容') {
+    return preview
+  }
+  const finishMeta = getFinishReasonMeta(item.finishReason)
+  if (finishMeta.isAbnormal) {
+    return finishMeta.description
+  }
+  return '这条消息暂时没有可展示的正文内容'
 }
 
 /** Token 用量使用本地化数字，便于快速区分短回复和长上下文生成。 */
@@ -103,80 +122,58 @@ function formatTokenCount(value: number): string {
 }
 
 /**
- * 加载快照列表。
+ * 按页码加载快照列表。
  *
- * @param options.append 为 true 时把下一页追加到当前列表，否则替换为首页结果。
- * @param options.cursor 加载更多时传入上一页返回的 nextCursor。
+ * @param page 要请求的页码；页码从 1 开始，默认加载当前页。
  */
-async function loadSnapshots(
-  options: { append?: boolean; cursor?: string | null } = {},
-): Promise<void> {
-  const append = options.append === true
-  const cursor = append ? options.cursor : null
-
-  // 没有游标或已有分页请求时直接返回，避免重复请求同一页数据。
-  if (append && (!cursor || isLoadingMore.value)) {
-    return
-  }
-  if (!append && isLoading.value && snapshots.value.length > 0) {
-    return
-  }
-
+async function loadSnapshots(page = currentPage.value): Promise<void> {
   const currentToken = ++requestToken
-  if (append) {
-    isLoadingMore.value = true
-  } else {
-    isLoading.value = true
-    loadError.value = ''
-  }
+  isLoading.value = true
+  loadError.value = ''
 
   try {
-    const response = await snapshotsApi.list({ cursor: cursor, limit: PAGE_SIZE })
-    // 只有最后一次请求可以写入页面，避免旧响应覆盖新结果。
+    const response = await snapshotsApi.list({ page: page, size: PAGE_SIZE })
+    // 只有最后一次请求可以写入页面，避免旧页码响应覆盖新页码。
     if (currentToken !== requestToken) {
       return
     }
-    snapshots.value = append ? [...snapshots.value, ...response.items] : response.items
-    nextCursor.value = response.nextCursor
+    snapshots.value = response.list
+    total.value = response.total
+    currentPage.value = page
   } catch (error) {
     if (currentToken !== requestToken) {
       return
     }
-    if (append) {
-      // 加载更多失败时保留当前列表，只提示本次分页失败。
-      toast.error(getErrorMessage(error, '加载更多快照失败'))
+    const message = getErrorMessage(error, '加载快照列表失败')
+    if (snapshots.value.length > 0) {
+      // 翻页失败时保留当前页列表，仅提示错误，避免页面突然清空。
+      toast.error(message)
     } else {
       snapshots.value = []
-      nextCursor.value = null
-      loadError.value = getErrorMessage(error, '加载快照列表失败')
+      total.value = 0
+      loadError.value = message
     }
   } finally {
     if (currentToken === requestToken) {
       isLoading.value = false
-      isLoadingMore.value = false
     }
   }
 }
 
-/** 刷新按钮始终按首页重新请求，丢弃旧游标。 */
+/** 刷新按钮重新请求当前页，保留用户所在页码。 */
 function refreshSnapshots(): void {
-  void loadSnapshots()
+  void loadSnapshots(currentPage.value)
 }
 
-/** 使用当前 nextCursor 请求下一页并追加，保持已加载列表不丢失。 */
-function loadMoreSnapshots(): void {
-  void loadSnapshots({ append: true, cursor: nextCursor.value })
+/** 页码变化时请求对应页；total 清零后分页组件会自动回到第一页。 */
+function handlePageChange(page: number): void {
+  void loadSnapshots(page)
 }
 
-/** 进入既有快照详情页；路由参数使用列表项关联出的会话 ID 和消息 ID。 */
-async function viewSnapshotDetail(item: MessageSnapshotListItem): Promise<void> {
-  await router.push({
-    name: 'message-snapshot',
-    params: {
-      conversationId: item.conversationId,
-      messageId: item.messageId,
-    },
-  })
+/** 在当前列表页打开快照详情弹窗，详情接口只需要全局唯一的 messageId。 */
+function viewSnapshotDetail(item: MessageSnapshotListItem): void {
+  snapshotMessageId.value = item.messageId
+  snapshotModalVisible.value = true
 }
 
 /** 空列表时提供去聊天页的入口，用户产生新回复后即可回来查看快照。 */
@@ -185,7 +182,7 @@ async function goToChat(): Promise<void> {
 }
 
 onMounted(() => {
-  void loadSnapshots()
+  void loadSnapshots(1)
 })
 </script>
 
@@ -202,40 +199,44 @@ onMounted(() => {
           </p>
         </div>
 
-        <NButton secondary size="large" :loading="isLoading" @click="refreshSnapshots">
-          <template #icon>
-            <RefreshCw :size="16" />
-          </template>
-          刷新列表
-        </NButton>
+        <div class="snapshot-list-header__actions">
+          <span v-if="!isLoading" class="snapshot-list-header__total">共 {{ total }} 条</span>
+          <NButton secondary size="large" :loading="isLoading" @click="refreshSnapshots">
+            <template #icon>
+              <RefreshCw :size="16" />
+            </template>
+            刷新列表
+          </NButton>
+        </div>
       </header>
 
-      <div v-if="isLoading && snapshots.length === 0" class="snapshot-list-state">
-        <NSpin size="medium" />
-        <p>正在加载快照列表…</p>
-      </div>
+      <!-- 头部和分页保持固定，只有列表内容区滚动，翻页时不会回到页面顶部。 -->
+      <div class="snapshot-list-scroll">
+        <div v-if="isLoading && snapshots.length === 0" class="snapshot-list-state">
+          <NSpin size="medium" />
+          <p>正在加载快照列表…</p>
+        </div>
 
-      <div
-        v-else-if="loadError && snapshots.length === 0"
-        class="snapshot-list-state snapshot-list-state--error"
-      >
-        <span class="snapshot-list-state__icon"><CircleAlert :size="24" /></span>
-        <h2>快照列表加载失败</h2>
-        <p>{{ loadError }}</p>
-        <NButton type="primary" secondary @click="refreshSnapshots">重新加载</NButton>
-      </div>
+        <div
+          v-else-if="loadError && snapshots.length === 0"
+          class="snapshot-list-state snapshot-list-state--error"
+        >
+          <span class="snapshot-list-state__icon"><CircleAlert :size="24" /></span>
+          <h2>快照列表加载失败</h2>
+          <p>{{ loadError }}</p>
+          <NButton type="primary" secondary @click="refreshSnapshots">重新加载</NButton>
+        </div>
 
-      <div v-else-if="snapshotRows.length === 0" class="snapshot-list-state">
-        <span class="snapshot-list-state__icon snapshot-list-state__icon--empty">
-          <History :size="25" />
-        </span>
-        <h2>还没有快照记录</h2>
-        <p>当助手回复开始生成后，后端会自动保存快照。去聊天页发送一条消息后再回来查看。</p>
-        <NButton type="primary" secondary @click="goToChat">去聊天</NButton>
-      </div>
+        <div v-else-if="snapshotRows.length === 0" class="snapshot-list-state">
+          <span class="snapshot-list-state__icon snapshot-list-state__icon--empty">
+            <History :size="25" />
+          </span>
+          <h2>还没有快照记录</h2>
+          <p>当助手回复开始生成后，后端会自动保存快照。去聊天页发送一条消息后再回来查看。</p>
+          <NButton type="primary" secondary @click="goToChat">去聊天</NButton>
+        </div>
 
-      <template v-else>
-        <div class="snapshot-list">
+        <div v-else class="snapshot-list">
           <article v-for="row in snapshotRows" :key="row.snapshot.id" class="snapshot-list-card">
             <div class="snapshot-list-card__main">
               <header class="snapshot-list-card__header">
@@ -294,21 +295,33 @@ onMounted(() => {
             </div>
           </article>
         </div>
+      </div>
 
-        <div v-if="nextCursor" class="snapshot-list-more">
-          <NButton :loading="isLoadingMore" secondary @click="loadMoreSnapshots">
-            加载更多
-          </NButton>
-        </div>
-      </template>
+      <div v-if="snapshotRows.length > 0 && total > PAGE_SIZE" class="snapshot-list-pagination">
+        <NPagination
+          :page="currentPage"
+          :page-size="PAGE_SIZE"
+          :item-count="total"
+          :page-slot="7"
+          @update:page="handlePageChange"
+        />
+      </div>
     </div>
+
+    <!-- 详情使用弹窗展示，关闭后仍停留在当前页码的列表，不丢失滚动和分页上下文。 -->
+    <MessageSnapshotModal v-model:show="snapshotModalVisible" :message-id="snapshotMessageId" />
   </div>
 </template>
 
 <style scoped lang="scss">
 /* 页面骨架：与模型配置页保持相同的留白、背景和品牌视觉。 */
 .snapshot-list-page {
-  min-height: 100%;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  /* 页面填满主内容区并自行管理滚动，避免整个文档跟随列表一起滚动。 */
+  overflow: hidden;
   background:
     radial-gradient(circle at 88% 0%, rgb(47 125 91 / 8%), transparent 30%),
     var(--color-surface-page, #f4f7f4);
@@ -317,17 +330,30 @@ onMounted(() => {
 .snapshot-list-page__inner {
   display: flex;
   width: min(1080px, 100%);
+  height: 100%;
+  min-height: 0;
   flex-direction: column;
-  gap: 22px;
+  gap: 20px;
   margin: 0 auto;
-  padding: 38px 24px 64px;
+  padding: 38px 24px 0;
 }
 
 .snapshot-list-header {
   display: flex;
+  flex: none;
   align-items: flex-end;
   justify-content: space-between;
   gap: 24px;
+}
+
+/* 数据区独占剩余高度并独立滚动；滚动条不会带动标题、刷新按钮和分页。 */
+.snapshot-list-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* 横向不额外加内边距，保证快照卡片与页面头部左右对齐。 */
+  padding: 2px 0 28px;
+  overscroll-behavior: contain;
 }
 
 .snapshot-list-header__eyebrow {
@@ -551,20 +577,43 @@ onMounted(() => {
   align-items: center;
 }
 
-.snapshot-list-more {
+.snapshot-list-header__actions {
   display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+}
+
+.snapshot-list-header__total {
+  color: var(--color-text-muted, #8a978f);
+  font-size: 12px;
+}
+
+.snapshot-list-pagination {
+  display: flex;
+  flex: none;
   justify-content: center;
-  padding-top: 6px;
+  padding: 14px 0 24px;
+  border-top: 1px solid var(--color-border-subtle, #dde5df);
 }
 
 @media (max-width: 800px) {
   .snapshot-list-page__inner {
-    padding: 26px 14px 44px;
+    gap: 16px;
+    padding: 26px 14px 0;
   }
 
   .snapshot-list-header {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .snapshot-list-scroll {
+    padding: 2px 0 20px;
+  }
+
+  .snapshot-list-pagination {
+    padding: 12px 0 18px;
   }
 
   .snapshot-list-card {

@@ -19,10 +19,8 @@ const displayName = computed(
 
 const isChatActive = computed(() => route.name === 'chat')
 const isLLMConfigActive = computed(() => route.name === 'llm-settings')
-// 快照列表和详情都属于“查看快照”模块，进入详情后仍保持顶部导航高亮。
-const isSnapshotActive = computed(
-  () => route.name === 'snapshot-list' || route.name === 'message-snapshot',
-)
+// 快照详情改为弹窗后，只有快照列表路由需要保持“查看快照”导航高亮。
+const isSnapshotActive = computed(() => route.name === 'snapshot-list')
 
 const userOptions: DropdownOption[] = [
   {

@@ -30,26 +30,12 @@ const router = createRouter({
           /**
            * 快照列表页。
            *
-           * 顶部导航“查看快照”进入此页，页面按游标分页读取当前用户的全部快照。
-           * 快照本身由后端生成，这里只负责列表展示和跳转到具体详情。
+           * 顶部导航“查看快照”进入此页，页面按 page/size 读取当前用户的快照。
+           * 快照详情使用列表页内弹窗展示，不再单独占用一条页面路由。
            */
           path: 'snapshots',
           name: 'snapshot-list',
           component: () => import('@/pages/MessageSnapshotListPage.vue'),
-          meta: { title: '查看快照' },
-        },
-        {
-          /**
-           * 消息快照详情页。
-           *
-           * 快照由后端生成，前端只提供查看能力；路由同时携带会话 ID 和消息 ID，
-           * 页面加载后再调用只读接口获取对应的 MessageSnapshot。
-           * 用户可以从聊天消息入口或快照列表进入该页；放在 AppLayout 下可复用登录校验、
-           * 顶部导航和页面切换动画。
-           */
-          path: 'chat/:conversationId/messages/:messageId/snapshot',
-          name: 'message-snapshot',
-          component: () => import('@/pages/MessageSnapshotPage.vue'),
           meta: { title: '查看快照' },
         },
         {
