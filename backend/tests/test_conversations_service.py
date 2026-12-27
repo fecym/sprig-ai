@@ -1,6 +1,7 @@
 """会话更新和软删除服务测试。"""
 
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
@@ -9,9 +10,10 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.errors import AppError, ErrorCode
 from app.db.base import Base
-from app.models import Conversations, LlmConfigs, User
+from app.models import Conversations, LlmConfigs, Message, User
 from app.schemas.conversations import ConversationUpdate
 from app.services.conversations_service import ConversationsService
+from app.utils.date import utc_now
 
 
 @pytest.fixture
@@ -111,6 +113,7 @@ async def test_update_conversation_accepts_title_or_llm_config_independently(
         ConversationUpdate(llm_config_id=config.id),
     )
     assert switched.llm_config_id == config.id
+    assert switched.llm_config_name == "测试模型"
 
     # 显式传 null 表示清空当前模型，之后不允许继续发送消息。
     cleared = await service.update_conversation(
@@ -128,3 +131,79 @@ async def test_update_conversation_accepts_title_or_llm_config_independently(
             ConversationUpdate(llm_config_id=uuid4()),
         )
     assert exc_info.value.code == ErrorCode.LLM_CONFIG_INVALID
+
+
+@pytest.mark.asyncio
+async def test_list_conversations_sorts_by_activity_and_enriches_display_fields(
+    session: AsyncSession,
+) -> None:
+    """会话列表应按最近活跃时间排序，并返回模型名称和最后消息摘要。"""
+    now = utc_now()
+    user = User(username="list_owner", password_hash="hashed", status="active")
+    session.add(user)
+    await session.flush()
+
+    config = LlmConfigs(
+        user_id=user.id,
+        name="侧栏模型",
+        protocol="chat_completions",
+        base_url="https://api.example.com/v1",
+        api_key_ciphertext="encrypted",
+        api_key_last4="1234",
+        model="test-model",
+        default_params={"temperature": 0.7, "max_tokens": 1024},
+        max_context_tokens=32_000,
+        is_default=True,
+        enabled=True,
+    )
+    # 先 flush 让 UUID 默认值生成，再让会话引用配置 ID。
+    session.add(config)
+    await session.flush()
+
+    # 较早创建的会话反而最后活跃，用它验证排序不是按 created_at。
+    older_created = Conversations(
+        user_id=user.id,
+        title="最近活跃",
+        llm_config_id=config.id,
+        status="active",
+        last_message_at=now,
+        created_at=now - timedelta(days=2),
+    )
+    newer_created = Conversations(
+        user_id=user.id,
+        title="较早活跃",
+        llm_config_id=config.id,
+        status="active",
+        last_message_at=now - timedelta(hours=1),
+        created_at=now,
+    )
+    session.add_all([older_created, newer_created])
+    await session.flush()
+
+    session.add_all(
+        [
+            Message(
+                conversation_id=older_created.id,
+                seq=1,
+                role="assistant",
+                content="最近一条回复",
+                status="completed",
+            ),
+            Message(
+                conversation_id=newer_created.id,
+                seq=1,
+                role="assistant",
+                content="较早一条回复",
+                status="completed",
+            ),
+        ]
+    )
+    await session.commit()
+
+    page = await ConversationsService(session).list_conversations(1, 10, user.id)
+
+    assert page.total == 2
+    assert [item.title for item in page.list] == ["最近活跃", "较早活跃"]
+    assert page.list[0].llm_config_name == "侧栏模型"
+    assert page.list[0].last_message_preview == "最近一条回复"
+    assert page.list[1].last_message_preview == "较早一条回复"

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from typing import cast
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -13,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, ErrorCode
-from app.models import ConversationAISettings, LlmConfigs, PersonaTemplate
+from app.models import ConversationAISettings, LlmConfigs, Message, PersonaTemplate
 from app.models.conversations import Conversations, ConversationStatus
 from app.schemas.conversations import (
     AiSettingsOut,
@@ -50,22 +51,83 @@ class ConversationsService:
         size: int,
         user_id: UUID,
     ) -> ConversationPageOut:
-        """按页码返回当前用户的正常会话。"""
+        """按最近活跃时间返回当前用户的正常会话，并补齐侧栏展示字段。
+
+        列表额外返回：
+        - llmConfigName：当前会话引用的模型配置名称；
+        - lastMessagePreview：最后一条消息的简短摘要。
+
+        最新消息通过关联子查询一次取出，避免列表逐条查询造成 N+1。
+        """
         total = await self.get_count(user_id)
         offset = (page - 1) * size
+
+        # 先按会话内 seq 取最后一条消息，再根据内容/状态生成侧栏摘要。
+        latest_message_content = (
+            select(Message.content)
+            .where(Message.conversation_id == Conversations.id)
+            .order_by(Message.seq.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        latest_message_status = (
+            select(Message.status)
+            .where(Message.conversation_id == Conversations.id)
+            .order_by(Message.seq.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
         result = await self.db.execute(
-            select(Conversations)
+            select(
+                Conversations,
+                LlmConfigs.name,
+                latest_message_content.label("last_message_content"),
+                latest_message_status.label("last_message_status"),
+            )
+            .outerjoin(LlmConfigs, LlmConfigs.id == Conversations.llm_config_id)
             .where(
                 Conversations.user_id == user_id,
                 Conversations.status == ConversationStatus.active.value,
                 Conversations.deleted_at.is_(None),
             )
-            .order_by(Conversations.created_at.desc())
+            # 最近活跃时间优先，其次用创建时间和 UUID 兜底保证分页顺序稳定。
+            .order_by(
+                func.coalesce(Conversations.last_message_at, Conversations.created_at).desc(),
+                Conversations.created_at.desc(),
+                Conversations.id.desc(),
+            )
             .limit(size)
             .offset(offset)
         )
-        items = [ConversationOut.model_validate(item) for item in result.scalars().all()]
+
+        items: list[ConversationOut] = []
+        for conversation, llm_config_name, last_content, last_status in result.all():
+            item = ConversationOut.model_validate(conversation).model_copy(
+                update={
+                    "llm_config_name": llm_config_name,
+                    "last_message_preview": self._build_message_preview(
+                        cast(str | None, last_content),
+                        cast(str | None, last_status),
+                    ),
+                }
+            )
+            items.append(item)
         return ConversationPageOut(total=total, list=items)
+
+    @staticmethod
+    def _build_message_preview(
+        content: str | None,
+        status: str | None,
+    ) -> str | None:
+        """把最后一条消息整理成侧栏摘要，没有消息时返回 None。"""
+        if status is None:
+            return None
+        normalized = " ".join((content or "").split())
+        if normalized:
+            return normalized[:140]
+        if status in ("pending", "streaming"):
+            return "正在生成回复…"
+        return "暂无正文内容"
 
     async def update_conversation(
         self,
@@ -112,7 +174,8 @@ class ConversationsService:
         except Exception:
             await self.db.rollback()
             raise
-        return ConversationOut.model_validate(conversation)
+        # 更新接口也返回完整展示字段，前端重命名或切换模型后不会丢掉侧栏摘要/模型名。
+        return await self._build_conversation_out(conversation)
 
     async def archive_conversation(self, conversation_id: UUID, user_id: UUID) -> None:
         """归档当前用户指定会话。
@@ -190,6 +253,33 @@ class ConversationsService:
         if conversation is None:
             raise AppError(code=ErrorCode.RESOURCE_NOT_FOUND, message="会话不存在")
         return conversation
+
+    async def _build_conversation_out(self, conversation: Conversations) -> ConversationOut:
+        """组装单个会话的完整响应字段，供更新接口复用。"""
+        llm_config_name: str | None = None
+        if conversation.llm_config_id is not None:
+            llm_config_name = await self.db.scalar(
+                select(LlmConfigs.name).where(LlmConfigs.id == conversation.llm_config_id)
+            )
+
+        latest_message = (
+            await self.db.execute(
+                select(Message.content, Message.status)
+                .where(Message.conversation_id == conversation.id)
+                .order_by(Message.seq.desc())
+                .limit(1)
+            )
+        ).first()
+        last_content, last_status = latest_message if latest_message is not None else (None, None)
+        return ConversationOut.model_validate(conversation).model_copy(
+            update={
+                "llm_config_name": llm_config_name,
+                "last_message_preview": self._build_message_preview(
+                    last_content,
+                    last_status,
+                ),
+            }
+        )
 
     async def _get_conversation_ai_settings_entity(
         self,
