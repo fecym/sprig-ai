@@ -109,18 +109,26 @@ class UserService:
 
     async def create_user(self, payload: UserCreateRequest) -> UserOut:
         """注册用户并返回可安全暴露给前端的用户信息。"""
-        existing_user = await self.get_user_by_identifiers(payload.username, payload.phone)
+        username = payload.username.strip() if payload.username else None
+        phone = payload.phone.strip() if payload.phone else None
+        existing_user = await self.get_user_by_identifiers(username, phone)
         if existing_user:
             raise AppError(
                 code=ErrorCode.RESOURCE_ALREADY_EXISTS,
                 message="用户名或手机号已存在",
             )
 
+        # 用户名、手机号都允许不填一个；展示名称也未填时依次使用已有标识兜底。
+        display_name = (
+            payload.display_name.strip()
+            if payload.display_name and payload.display_name.strip()
+            else username or phone or "用户"
+        )
         user = User(
-            username=payload.username,
+            username=username,
             password_hash=security.get_password_hash(payload.password),
-            phone=payload.phone,
-            display_name=payload.display_name,
+            phone=phone,
+            display_name=display_name,
             status="active",
         )
 
@@ -150,7 +158,7 @@ class UserService:
         if not user or not security.verify_password(payload.password, user.password_hash):
             raise AppError(
                 code=ErrorCode.AUTH_INVALID_CREDENTIALS,
-                message="用户名或密码错误",
+                message="用户名/手机号或密码错误",
             )
 
         token, _meta = await self.create_token(user)

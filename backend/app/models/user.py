@@ -25,7 +25,8 @@ class User(Base):
     __tablename__ = "users"
     # UUID 由应用侧生成，提交 flush 时自动填入，不依赖 PostgreSQL 扩展。
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
-    username: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
+    # 用户名和手机号至少有一个，因此两边都必须允许 NULL；数据库唯一约束允许多个 NULL。
+    username: Mapped[str | None] = mapped_column(String(50), unique=True, nullable=True)
     phone: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
     password_hash: Mapped[str] = mapped_column(String, nullable=False)
     display_name: Mapped[str | None] = mapped_column(String(50), nullable=True)
@@ -35,7 +36,7 @@ class User(Base):
     def __init__(
         self,
         *,
-        username: str,
+        username: str | None = None,
         phone: str | None = None,
         password_hash: str,
         display_name: str | None = None,

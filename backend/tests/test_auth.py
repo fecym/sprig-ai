@@ -155,3 +155,52 @@ def test_openapi_exposes_bearer_auth() -> None:
 
     assert protected_operation["security"] == [{"BearerAuth": []}]
     assert "security" not in public_operation
+
+
+@pytest.mark.asyncio
+async def test_register_accepts_username_or_phone_only(auth_client: AsyncClient) -> None:
+    """注册应与前端一致，用户名和手机号至少提供一个即可。"""
+    username_only = await auth_client.post(
+        "/api/v1/auth/register",
+        json={"username": "bob", "password": "sprig1234"},
+    )
+    assert username_only.status_code == 200
+    username_user = username_only.json()["data"]
+    assert username_user["username"] == "bob"
+    assert username_user["phone"] is None
+    assert username_user["displayName"] == "bob"
+
+    phone_only = await auth_client.post(
+        "/api/v1/auth/register",
+        json={"phone": "13800000002", "password": "sprig1234"},
+    )
+    assert phone_only.status_code == 200
+    phone_user = phone_only.json()["data"]
+    assert phone_user["username"] is None
+    assert phone_user["phone"] == "13800000002"
+    assert phone_user["displayName"] == "13800000002"
+
+    for identifier in ("bob", "13800000002"):
+        login_response = await auth_client.post(
+            "/api/v1/auth/login",
+            json={"username": identifier, "password": "sprig1234"},
+        )
+        assert login_response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_register_rejects_missing_identifier_or_short_password(
+    auth_client: AsyncClient,
+) -> None:
+    """注册参数应与前端规则保持一致，不能没有登录标识或使用过短密码。"""
+    missing_identifier = await auth_client.post(
+        "/api/v1/auth/register",
+        json={"displayName": "无标识用户", "password": "sprig1234"},
+    )
+    assert missing_identifier.status_code == 422
+
+    short_password = await auth_client.post(
+        "/api/v1/auth/register",
+        json={"username": "short_password_user", "password": "1234567"},
+    )
+    assert short_password.status_code == 422
