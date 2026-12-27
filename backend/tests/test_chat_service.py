@@ -19,6 +19,7 @@ from app.llm.types import (
     LLMUsage,
 )
 from app.models import (
+    ConversationAISettings,
     Conversations,
     LlmConfigs,
     Message,
@@ -362,3 +363,98 @@ async def test_snapshot_list_uses_page_size_and_joins_conversation_info(
             other_user.id,
         )
     assert exc_info.value.code == ErrorCode.RESOURCE_NOT_FOUND
+
+
+@pytest.mark.asyncio
+async def test_existing_chat_trims_history_by_context_budget(session: AsyncSession) -> None:
+    """历史超出 max_context_tokens 时应丢弃最早完整轮次，只保留最近上下文。"""
+    user, config = await _create_user_and_config(session)
+    config.max_context_tokens = 600
+    config.default_params = {**config.default_params, "max_tokens": 100}
+    await session.commit()
+
+    conversation = Conversations(
+        user_id=user.id,
+        title="上下文裁剪",
+        llm_config_id=config.id,
+        status="active",
+    )
+    session.add(conversation)
+    await session.flush()
+    session.add(
+        ConversationAISettings(
+            conversation_id=conversation.id,
+            persona_key="gentle_sister",
+            persona_prompt="你是一位简洁、可靠的女性助手。",
+            ai_name="小语",
+            user_alias="你",
+        )
+    )
+
+    history_rows = [
+        Message(
+            conversation_id=conversation.id,
+            seq=1,
+            role="user",
+            content="旧" * 1000,
+            status="completed",
+        ),
+        Message(
+            conversation_id=conversation.id,
+            seq=2,
+            role="assistant",
+            content="答" * 1000,
+            status="completed",
+        ),
+        Message(
+            conversation_id=conversation.id,
+            seq=3,
+            role="user",
+            content="新问题",
+            status="completed",
+        ),
+        Message(
+            conversation_id=conversation.id,
+            seq=4,
+            role="assistant",
+            content="新回答",
+            status="completed",
+        ),
+    ]
+    session.add_all(history_rows)
+    await session.commit()
+
+    service = _build_service(session, FakeLLMClient())
+    context = await service.prepare_existing_chat(
+        user.id,
+        conversation.id,
+        ChatMessageRequest(content="当前问题", client_message_id="client-context-trim"),
+    )
+
+    assert [message.content for message in context.llm_request.messages] == [
+        "新问题",
+        "新回答",
+        "当前问题",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_new_chat_rejects_message_exceeding_context_budget(session: AsyncSession) -> None:
+    """系统提示词、输出预留和当前消息本身超限时，不创建会话并返回 CONTEXT_TOO_LONG。"""
+    user, config = await _create_user_and_config(session)
+    config.max_context_tokens = 200
+    config.default_params = {**config.default_params, "max_tokens": 100}
+    await session.commit()
+
+    service = _build_service(session, FakeLLMClient())
+    with pytest.raises(AppError) as exc_info:
+        await service.prepare_new_chat(
+            user.id,
+            ChatStreamRequest(
+                content="长" * 1000,
+                client_message_id="client-context-too-long",
+            ),
+        )
+
+    assert exc_info.value.code == ErrorCode.CONTEXT_TOO_LONG
+    assert await session.scalar(select(Conversations.id).limit(1)) is None

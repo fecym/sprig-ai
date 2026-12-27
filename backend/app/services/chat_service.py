@@ -45,6 +45,7 @@ from app.services.conversations_service import ConversationsService
 from app.services.llm_configs_service import LlmConfigsService
 from app.services.llm_runtime_config import create_llm_client
 from app.services.persona_templates_service import PersonaTemplatesService
+from app.utils.context_budget import estimate_message_tokens, trim_history_to_token_budget
 from app.utils.conversation_title import derive_conversation_title
 from app.utils.date import utc_now
 
@@ -123,6 +124,19 @@ class ChatService:
 
         await self._ensure_first_message_not_duplicated(user_id, payload.client_message_id)
 
+        # 首条消息也要检查上下文预算，避免写入了会话和消息后才发现当前输入已经超限。
+        system_prompt = self._build_system_prompt(
+            persona_prompt=default_template.persona_prompt,
+            ai_name="小语",
+            user_alias="你",
+        )
+        llm_messages = self._build_context_messages(
+            llm_config=llm_config,
+            system_prompt=system_prompt,
+            history=[],
+            current_content=payload.content,
+        )
+
         # 客户端在写入前构建，API Key 解密失败时不会留下空会话。
         llm_client = self.llm_client_factory(llm_config)
         now = utc_now()
@@ -194,8 +208,8 @@ class ChatService:
             raise
 
         llm_request = self._build_llm_request(
-            settings=settings,
-            messages=[LLMMessage(role=MessageRole.user.value, content=payload.content)],
+            system_prompt=system_prompt,
+            messages=llm_messages,
         )
         return ChatStreamContext(
             conversation=conversation,
@@ -252,6 +266,25 @@ class ChatService:
         )
         history = list(reversed(history_result.scalars().all()))
 
+        # 发送前按 max_context_tokens 裁剪完整历史轮次；当前用户消息必须完整保留，
+        # 如果系统提示词、输出预留和当前消息本身已经超出预算，直接拒绝，不写入数据库。
+        system_prompt = self._build_system_prompt(
+            persona_prompt=settings.persona_prompt,
+            ai_name=settings.ai_name,
+            user_alias=settings.user_alias,
+        )
+        history_messages = [
+            LLMMessage(role=item.role, content=item.content)
+            for item in history
+            if item.role in (MessageRole.user.value, MessageRole.assistant.value)
+        ]
+        llm_messages = self._build_context_messages(
+            llm_config=llm_config,
+            system_prompt=system_prompt,
+            history=history_messages,
+            current_content=payload.content,
+        )
+
         llm_client = self.llm_client_factory(llm_config)
         now = utc_now()
 
@@ -302,13 +335,10 @@ class ChatService:
             await self.db.rollback()
             raise
 
-        llm_messages = [
-            LLMMessage(role=item.role, content=item.content)
-            for item in history
-            if item.role in (MessageRole.user.value, MessageRole.assistant.value)
-        ]
-        llm_messages.append(LLMMessage(role=MessageRole.user.value, content=payload.content))
-        llm_request = self._build_llm_request(settings=settings, messages=llm_messages)
+        llm_request = self._build_llm_request(
+            system_prompt=system_prompt,
+            messages=llm_messages,
+        )
         return ChatStreamContext(
             conversation=conversation,
             settings=settings,
@@ -597,20 +627,68 @@ class ChatService:
             error_message=None,
         )
 
-    def _build_llm_request(
-        self,
+    @staticmethod
+    def _build_system_prompt(
         *,
-        settings: ConversationAISettings,
-        messages: list[LLMMessage],
-    ) -> LLMRequest:
-        system_prompt = (
-            f"{settings.persona_prompt.strip()}\n\n"
+        persona_prompt: str,
+        ai_name: str,
+        user_alias: str,
+    ) -> str:
+        """拼接当前人格、执行要求和称呼，供所有协议适配器统一使用。"""
+        return (
+            f"{persona_prompt.strip()}\n\n"
             "【人格执行要求】\n"
             "请优先按上述人格设定的句长、用词、情绪反应和互动方式回应，"
             "不要混入默认的 AI 助手、客服或心理咨询师腔调。"
             "除非用户明确要求，不要习惯性把所有回答整理成固定分点、总结和建议清单。\n\n"
-            f"你的自称是「{settings.ai_name}」，请称呼用户为「{settings.user_alias}」。"
+            f"你的自称是「{ai_name}」，请称呼用户为「{user_alias}」。"
         )
+
+    @staticmethod
+    def _build_context_messages(
+        *,
+        llm_config: LlmConfigs,
+        system_prompt: str,
+        history: list[LLMMessage],
+        current_content: str,
+    ) -> list[LLMMessage]:
+        """按模型上下文预算裁剪历史，并拼入当前用户消息。
+
+        预算是近似值：先为系统提示词和最大输出 token 留出空间，剩余空间按完整问答轮次
+        从最近历史开始保留。max_context_tokens 为空时沿用原有行为，不做本地裁剪。
+        """
+        current_message = LLMMessage(role=MessageRole.user.value, content=current_content)
+        max_context_tokens = llm_config.max_context_tokens
+        if max_context_tokens is None:
+            return [*history, current_message]
+
+        # 先扣掉本轮最大输出预算，避免输入刚好塞满后模型没有空间生成正文。
+        max_output_tokens = int(llm_config.default_params.get("max_tokens", 8192) or 8192)
+        available_input_tokens = int(max_context_tokens) - max_output_tokens
+        system_message = LLMMessage(role="system", content=system_prompt)
+        fixed_input_tokens = estimate_message_tokens(system_message) + estimate_message_tokens(
+            current_message
+        )
+        if available_input_tokens <= 0 or fixed_input_tokens > available_input_tokens:
+            raise AppError(
+                code=ErrorCode.CONTEXT_TOO_LONG,
+                message=(
+                    "当前消息加上系统提示词和预留输出超过模型上下文预算"
+                    f"（{max_context_tokens} token），请缩短消息或提高上下文预算"
+                ),
+            )
+
+        history_budget = available_input_tokens - fixed_input_tokens
+        trimmed_history = trim_history_to_token_budget(history, history_budget)
+        return [*trimmed_history, current_message]
+
+    @staticmethod
+    def _build_llm_request(
+        *,
+        system_prompt: str,
+        messages: list[LLMMessage],
+    ) -> LLMRequest:
+        """组装统一 LLMRequest；协议差异由各 Adapter 处理。"""
         return LLMRequest(system_prompt=system_prompt, messages=messages)
 
     def _serialize_conversation(
