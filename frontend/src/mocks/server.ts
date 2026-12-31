@@ -692,7 +692,7 @@ function persistPartialMessage(
 
 /**
  * 将模拟回复包装成 text/event-stream。
- * 事件顺序必须与 docs/前端接口接入契约.md 保持一致，前端 stream.ts 才能复用真实接口逻辑。
+ * 事件顺序必须与 docs/前端/前端接口接入契约.md 保持一致，前端 stream.ts 才能复用真实接口逻辑。
  */
 function buildMessageStreamResponse(
   userMessage: Message,

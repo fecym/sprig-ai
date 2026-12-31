@@ -1,6 +1,7 @@
 # NestJS 后端基础架构
 
-> 本文档描述 `backend-nest/` 当前已经落地的基础设施。当前阶段不包含任何核心业务代码，现有 FastAPI 后端和数据库结构保持不变。
+> 本文档描述 `backend-nest/` 当前已经落地的基础设施与教学示例。当前阶段不包含用户、LLM、会话、消息等核心业务代码；现有
+> FastAPI 后端和正式数据库结构保持不变。
 
 ## 1. 目标与边界
 
@@ -17,6 +18,7 @@
 - NestJS 12 原生 Standard Schema 校验管道（Zod）；
 - Terminus 健康检查；
 - Swagger / OpenAPI；
+- 一个完全隔离的教学示例 `demo-notes`（Model → Schema → Service → Controller）；
 - 单元测试、E2E 测试和基础文档。
 
 本阶段明确不包含：
@@ -24,23 +26,25 @@
 - 用户注册、登录、JWT、`user_token`；
 - LLM 配置、API Key 加密、模型适配器；
 - 性格模板、会话、消息、快照；
-- 流式聊天和任何业务数据库表。
+- 流式聊天和任何正式业务表。
+
+为了演示完整链路，项目只额外创建了一张教学表 `nest_demo_notes`。它不会和现有 FastAPI 的 `demo_notes` 表冲突，也不属于正式业务数据模型。
 
 这些内容将在后续按模块逐步接入，基础设施只提供接入点，不提前写“占位业务代码”。
 
 ## 2. 技术选型
 
-| 领域 | 选择 | 原因 |
-| --- | --- | --- |
-| Web 框架 | NestJS 12 + 默认 Express Adapter | 模块、依赖注入、Guard、Pipe、Interceptor、Filter 完整；Express 中间件和现有生态兼容性更好。当前不引入 FastifyAdapter，避免同时理解两套适配器差异。 |
-| 语言 | TypeScript strict | 与前端技术栈一致，强制类型检查，降低接口契约漂移。 |
-| 数据库访问 | Drizzle ORM + `pg` | Schema 即类型，SQL 行为直观；不需要引入 Repository/Ports 抽象；`@nestjs/drizzle` 是 Nest 第一方集成。 |
-| 入参校验 | Zod + `StandardSchemaValidationPipe` | NestJS 12 原生支持 Standard Schema，不依赖 `class-validator` 装饰器，也能复用前端同类的 Schema 思路。 |
-| 日志 | `nestjs-pino` + Pino | 请求上下文、请求 ID、结构化字段和脱敏开箱可用；开发环境可读，生产环境输出 JSON。 |
-| 健康检查 | `@nestjs/terminus` | 区分进程存活和数据库就绪，后续可扩展 Redis、下游服务等探针。 |
-| 接口文档 | `@nestjs/swagger` | 自动生成 OpenAPI，并提供 Bearer JWT 授权入口，方便后续鉴权接口调试。 |
-| 包管理 | pnpm | 安装快、依赖隔离严格，锁文件可复现。 |
-| 测试 | Jest + ts-jest + Supertest | NestJS 默认组合。Nest 12 第一方包是 ESM-only，因此测试配置使用 ESM 模式。 |
+| 领域     | 选择                                   | 原因                                                                                                 |
+|--------|--------------------------------------|----------------------------------------------------------------------------------------------------|
+| Web 框架 | NestJS 12 + 默认 Express Adapter       | 模块、依赖注入、Guard、Pipe、Interceptor、Filter 完整；Express 中间件和现有生态兼容性更好。当前不引入 FastifyAdapter，避免同时理解两套适配器差异。 |
+| 语言     | TypeScript strict                    | 与前端技术栈一致，强制类型检查，降低接口契约漂移。                                                                          |
+| 数据库访问  | Drizzle ORM + `pg`                   | Schema 即类型，SQL 行为直观；不需要引入 Repository/Ports 抽象；`@nestjs/drizzle` 是 Nest 第一方集成。                      |
+| 入参校验   | Zod + `StandardSchemaValidationPipe` | NestJS 12 原生支持 Standard Schema，不依赖 `class-validator` 装饰器，也能复用前端同类的 Schema 思路。                      |
+| 日志     | `nestjs-pino` + Pino                 | 请求上下文、请求 ID、结构化字段和脱敏开箱可用；开发环境可读，生产环境输出 JSON。                                                       |
+| 健康检查   | `@nestjs/terminus`                   | 区分进程存活和数据库就绪，后续可扩展 Redis、下游服务等探针。                                                                  |
+| 接口文档   | `@nestjs/swagger`                    | 自动生成 OpenAPI，并提供 Bearer JWT 授权入口，方便后续鉴权接口调试。                                                       |
+| 包管理    | pnpm                                 | 安装快、依赖隔离严格，锁文件可复现。                                                                                 |
+| 测试     | Jest + ts-jest + Supertest           | NestJS 默认组合。Nest 12 第一方包是 ESM-only，因此测试配置使用 ESM 模式。                                                |
 
 ### 为什么没有 Ports / Repository
 
@@ -50,7 +54,8 @@
 - Service 写业务规则、事务和查询；
 - Drizzle Schema 定义数据库表，直接注入 `@InjectDrizzle()` 使用。
 
-当前业务不计划在可预见的阶段替换 PostgreSQL，也没有多个数据库实现，因此额外增加 `ports/`、`repository/`、`domain entity/` 只会增加跳转层数。若未来确实出现多存储实现或外部系统适配，再按具体需求抽象，不提前设计。
+当前业务不计划在可预见的阶段替换 PostgreSQL，也没有多个数据库实现，因此额外增加 `ports/`、`repository/`、`domain entity/`
+只会增加跳转层数。若未来确实出现多存储实现或外部系统适配，再按具体需求抽象，不提前设计。
 
 ## 3. 目录结构
 
@@ -58,6 +63,9 @@
 backend-nest/
 ├─ .env.example
 ├─ drizzle.config.ts
+├─ scripts/
+│  ├─ generate-module.mjs       # 按项目规范生成模块
+│  └─ generate-module.test.mjs  # 生成器测试
 ├─ src/
 │  ├─ main.ts
 │  ├─ app.module.ts
@@ -80,8 +88,17 @@ backend-nest/
 │  │     └─ create-validation-pipe.ts
 │  ├─ database/
 │  │  ├─ database.module.ts
+│  │  ├─ columns/timestamps.ts
 │  │  ├─ schema/index.ts
-│  │  └─ migrations/README.md
+│  │  └─ migrations/
+│  │     ├─ 0000_create_nest_demo_notes.sql
+│  │     └─ meta/
+│  ├─ demo-notes/
+│  │  ├─ demo-note.model.ts
+│  │  ├─ demo-note.schema.ts
+│  │  ├─ demo-note.service.ts
+│  │  ├─ demo-note.controller.ts
+│  │  └─ demo-notes.module.ts
 │  ├─ health/
 │  │  ├─ health.module.ts
 │  │  ├─ health.controller.ts
@@ -147,17 +164,17 @@ HTTP 请求
 
 配置项定义在 `src/config/env.ts`，启动时由 Zod 校验。配置错误会直接中止启动，不会带着无效配置进入运行状态。
 
-| 变量 | 默认值 | 说明 |
-| --- | --- | --- |
-| `NODE_ENV` | `development` | `development` / `test` / `production` |
-| `PORT` | `3000` | HTTP 服务端口 |
-| `API_PREFIX` | `api/v1` | 自动去掉首尾斜杠 |
-| `APP_NAME` | `Sprig AI Node API` | 日志与文档显示名称 |
-| `APP_VERSION` | `0.1.0` | 文档版本 |
-| `DOCS_ENABLED` | 开发/测试为 `true`，生产为 `false` | 是否启用 Swagger |
-| `DATABASE_URL` | 必填 | 必须是 `postgresql://` 或 `postgres://` |
-| `LOG_LEVEL` | 开发环境 `debug`，其他环境 `info` | Pino 日志级别 |
-| `CORS_ORIGINS` | `http://localhost:5173` | 多个来源用逗号分隔，支持 `*` |
+| 变量             | 默认值                       | 说明                                    |
+|----------------|---------------------------|---------------------------------------|
+| `NODE_ENV`     | `development`             | `development` / `test` / `production` |
+| `PORT`         | `3000`                    | HTTP 服务端口                             |
+| `API_PREFIX`   | `api/v1`                  | 自动去掉首尾斜杠                              |
+| `APP_NAME`     | `Sprig AI Node API`       | 日志与文档显示名称                             |
+| `APP_VERSION`  | `0.1.0`                   | 文档版本                                  |
+| `DOCS_ENABLED` | 开发/测试为 `true`，生产为 `false` | 是否启用 Swagger                          |
+| `DATABASE_URL` | 必填                        | 必须是 `postgresql://` 或 `postgres://`   |
+| `LOG_LEVEL`    | 开发环境 `debug`，其他环境 `info`  | Pino 日志级别                             |
+| `CORS_ORIGINS` | `http://localhost:5173`   | 多个来源用逗号分隔，支持 `*`                      |
 
 启动前执行：
 
@@ -188,7 +205,8 @@ pnpm start:dev
 }
 ```
 
-已经符合 `{ code, message, data }` 的返回值不会重复包装。SSE、文件下载等需要直接操作 Response 的接口使用 `@SkipResponseWrap()` 跳过。
+已经符合 `{ code, message, data }` 的返回值不会重复包装。SSE、文件下载等需要直接操作 Response
+的接口使用 `@SkipResponseWrap()` 跳过。
 
 ### 6.2 业务异常 AppError
 
@@ -198,7 +216,7 @@ Service 遇到可预期业务错误时直接抛出：
 throw new AppError({
   code: ErrorCode.RESOURCE_ALREADY_EXISTS,
   message: '同名记录已存在',
-  data: { field: 'name' },
+  data: {field: 'name'},
 });
 ```
 
@@ -222,7 +240,7 @@ throw new AppError({
 - `19xxx`：系统与 HTTP 协议；
 - `20xxx+`：后续模块自行分配。
 
-完整编码见 `src/common/errors/error-code.ts`，与 `docs/通用业务状态码.md` 保持一致。
+完整编码见 `src/common/errors/error-code.ts`，与 [通用业务状态码](../通用/通用业务状态码.md) 保持一致。
 
 ### 6.4 全局异常处理
 
@@ -258,7 +276,10 @@ const loginSchema = z.object({
 });
 
 @Post('login')
-login(@Body({ schema: loginSchema }) body: z.infer<typeof loginSchema>) {
+login(@Body({schema: loginSchema})
+body: z.infer<typeof loginSchema>
+)
+{
   return this.authService.login(body);
 }
 ```
@@ -283,28 +304,34 @@ login(@Body({ schema: loginSchema }) body: z.infer<typeof loginSchema>) {
 业务 Service 示例：
 
 ```ts
-import { InjectDrizzle } from '@nestjs/drizzle';
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { schema } from '../database/schema';
+import {InjectDrizzle} from '@nestjs/drizzle';
+import type {NodePgDatabase} from 'drizzle-orm/node-postgres';
+import {schema} from '../database/schema';
 
 @Injectable()
 export class ConversationService {
   constructor(
     @InjectDrizzle()
     private readonly db: NodePgDatabase<typeof schema>,
-  ) {}
+  ) {
+  }
 }
 ```
 
-当前 `src/database/schema/index.ts` 是空对象，**没有创建任何业务表**。`drizzle.config.ts` 和 `pnpm db:generate` 只是提前准备迁移入口。
+当前 `src/database/schema/index.ts` 只聚合教学表 `demoNotes`，`src/database/migrations/` 中有一份创建 `nest_demo_notes`
+的迁移。没有创建任何正式业务表。
 
-后续新增表后执行：
+`drizzle.config.ts` 使用 `src/**/*.model.ts` 扫描所有模块的 Model，因此以后新增 Model
+时不需要修改配置，只需要把文件命名为 `*.model.ts` 并在 `database/schema/index.ts` 聚合。
+
+首次拉取项目后直接应用已有迁移：
 
 ```bash
 cd backend-nest
-pnpm db:generate
 pnpm db:migrate
 ```
+
+以后修改或新增 Model 时再执行 `pnpm db:generate` 生成新迁移，检查 SQL 后执行 `pnpm db:migrate`。
 
 首次使用本机 PostgreSQL 时，数据库本身仍需要手动创建一次，Node 后端不会自动创建数据库。
 
@@ -330,12 +357,13 @@ X-Request-ID: trace-20261227-001
 
 ## 10. 健康检查
 
-| 接口 | 作用 | 是否访问数据库 |
-| --- | --- | --- |
-| `GET /api/v1/health/live` | 证明 Node 进程存活 | 否 |
+| 接口                         | 作用                  | 是否访问数据库         |
+|----------------------------|---------------------|-----------------|
+| `GET /api/v1/health/live`  | 证明 Node 进程存活        | 否               |
 | `GET /api/v1/health/ready` | 证明应用和 PostgreSQL 可用 | 是，执行 `SELECT 1` |
 
-两个接口都返回统一结构。`ready` 失败时 Terminus 抛出 503，由全局异常过滤器转换为 `{ code: 19001, message: '服务暂时不可用', data: null }`。
+两个接口都返回统一结构。`ready` 失败时 Terminus 抛出
+503，由全局异常过滤器转换为 `{ code: 19001, message: '服务暂时不可用', data: null }`。
 
 `ready` 的超时时间为 2 秒，避免数据库不可达时长时间占用探针请求。
 
@@ -367,6 +395,7 @@ pnpm typecheck
 pnpm lint
 pnpm test
 pnpm test:e2e
+pnpm test:generator
 pnpm build
 pnpm start:dev
 ```
@@ -374,8 +403,11 @@ pnpm start:dev
 测试说明：
 
 - 单元测试覆盖配置校验、响应包装、全局异常、Zod 校验管道和数据库健康检查；
+- 教学示例还覆盖 Schema、Service 和完整 demo E2E；
+- 模块生成器使用 Node 内置测试运行器，覆盖命名转换、dry-run、自动注册和防覆盖；
 - E2E 测试使用 mock Drizzle 实例，不依赖本机 PostgreSQL 是否启动；
-- 真正的 `start:dev` 启动会连接 `DATABASE_URL` 指定的本地 PostgreSQL，但当前没有任何业务查询或表迁移。
+- 真正调用 `/api/v1/demo/notes` 前，需要先执行 `pnpm db:migrate` 创建 `nest_demo_notes`；健康检查也只会执行 `SELECT 1`
+  ，不会访问业务表。
 
 ## 13. 后续模块接入顺序
 
@@ -389,3 +421,10 @@ pnpm start:dev
 6. 聊天生成：上下文裁剪、流式输出、标题生成。
 
 每迁移一个模块就同时补充对应测试和文档，避免一次性堆叠大量未验证业务代码。
+
+## 14. 学习文档
+
+- [NestJS 开发规范](NestJS开发规范.md)：分层、命名、依赖注入、异常、数据库、测试和提交检查。
+- [NestJS 从模型到接口示例](NestJS从模型到接口示例.md)：逐文件讲解 `demo-notes` 的完整链路。
+- [Drizzle ORM 与数据库迁移说明](DrizzleORM与数据库迁移说明.md)：Drizzle Model、查询、migration、`drizzle-kit` 命令和团队协作流程。
+- [Pino 日志说明](Pino日志说明.md)：Pino、`pino-http`、`nestjs-pino`、请求 ID、日志级别和脱敏。
