@@ -1,6 +1,6 @@
 # Sprig AI
 
-基础 AI 聊天应用，前端使用 Vue 3，后端使用 FastAPI，数据库使用 PostgreSQL。
+基础 AI 聊天应用，前端使用 Vue 3，后端目前使用 FastAPI，数据库使用 PostgreSQL；同时提供独立的 NestJS 基础架构用于后续 Node.js 后端迁移。
 
 当前仓库已完成前端全部页面和本地 Mock 交互，后端已完成基础架构、统一响应与日志能力，以及一个从数据库模型到 FastAPI 接口的完整示例模块；正式业务接口由后端继续补充。
 
@@ -17,6 +17,7 @@
 - [会话相关业务设计](docs/会话相关业务设计.md)
 - [后续功能规划](docs/后续功能规划.md)
 - [接口字段命名与 Pydantic 使用规范](docs/接口字段命名与Pydantic使用规范.md)
+- [NestJS 后端基础架构](docs/NestJS后端基础架构.md)
 
 ## 目录
 
@@ -24,6 +25,7 @@
 sprig-ai/
 ├─ frontend/      Vue 3 + TypeScript + Vite + Naive UI + Tailwind CSS
 ├─ backend/       FastAPI + SQLAlchemy + Alembic + uv
+├─ backend-nest/  NestJS + Drizzle + PostgreSQL（基础架构）
 ├─ deploy/        本地基础设施配置
 └─ docs/          架构与业务文档
 ```
@@ -90,6 +92,38 @@ uv remove redis        # 删除依赖
 `pyproject.toml`、`uv.lock` 的职责、各依赖管理方式的对比以及为什么选择 uv，见 [后端依赖管理说明](docs/后端依赖管理说明.md)。
 
 数据库迁移文件由 Alembic 管理。当前首个迁移只创建用于流程演示的 `demo_notes` 表，正式业务表将在后续模块中逐步添加。为什么数据库可能还没有表、首次如何建库和执行迁移、以后新增模型如何生成迁移，见 [数据库迁移说明](docs/数据库迁移说明.md)。
+
+## NestJS 后端开发（基础架构）
+
+`backend-nest/` 是独立的 NestJS 12 基础工程，当前只包含配置校验、Pino 日志、Drizzle 数据库连接、统一响应/异常、Zod 校验、健康检查和 Swagger，不包含任何核心业务代码，也不会修改现有 FastAPI 后端和数据库表。
+
+要求：Node.js 22.12+、pnpm、本机 PostgreSQL。
+
+```bash
+cd backend-nest
+pnpm install
+cp .env.example .env
+# 编辑 .env，将 DATABASE_URL 改为本机 PostgreSQL 的 postgresql:// 连接串
+pnpm start:dev
+```
+
+默认地址：
+
+- 存活检查：`http://127.0.0.1:3000/api/v1/health/live`
+- 就绪检查：`http://127.0.0.1:3000/api/v1/health/ready`
+- OpenAPI 文档：`http://127.0.0.1:3000/docs`
+
+常用检查：
+
+```bash
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm test:e2e
+pnpm build
+```
+
+当前 Node 后端还没有业务表和迁移，`drizzle.config.ts` 已准备好，后续新增 Drizzle Schema 后再执行 `pnpm db:generate` 和 `pnpm db:migrate`。设计说明见 [NestJS 后端基础架构](docs/NestJS后端基础架构.md)。
 
 ## 本地 PostgreSQL
 

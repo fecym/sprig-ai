@@ -1,0 +1,69 @@
+# Sprig AI NestJS 后端
+
+这是 Sprig AI 的 Node.js 后端基础架构，使用 NestJS 12、TypeScript、PostgreSQL、Drizzle ORM、Zod、Pino 和 Swagger。
+
+当前目录只包含基础设施，不包含用户、认证、LLM 配置、会话、消息等业务代码，也不会修改现有 `backend/` 下的 FastAPI 后端和数据库表。
+
+## 技术栈
+
+- **NestJS 12 + Express Adapter**：模块化依赖注入、统一异常与拦截器机制，先保持 Express 生态兼容性。
+- **Drizzle ORM + pg**：类型安全 SQL，直接使用 PostgreSQL 连接池。
+- **Zod + StandardSchemaValidationPipe**：接口入参校验，不引入 `class-validator`。
+- **nestjs-pino + Pino**：开发环境可读日志、生产环境 JSON 日志，支持请求 ID 和敏感字段脱敏。
+- **@nestjs/terminus**：进程存活检查与 PostgreSQL 就绪检查。
+- **@nestjs/swagger**：OpenAPI 文档，支持 JWT Bearer 鉴权配置入口。
+
+## 环境要求
+
+- Node.js >= 22.12
+- pnpm 10+
+- PostgreSQL
+
+## 本地启动
+
+```bash
+cd backend-nest
+pnpm install
+cp .env.example .env
+# 编辑 .env，将 DATABASE_URL 改为本机 PostgreSQL 连接串
+pnpm start:dev
+```
+
+默认地址：
+
+- 存活检查：`http://127.0.0.1:3000/api/v1/health/live`
+- 就绪检查：`http://127.0.0.1:3000/api/v1/health/ready`
+- OpenAPI 文档：`http://127.0.0.1:3000/docs`
+- OpenAPI JSON：`http://127.0.0.1:3000/openapi.json`
+
+`DATABASE_URL` 必须使用 `postgresql://` 或 `postgres://`，不能直接复用 FastAPI 的 `postgresql+asyncpg://` 前缀。
+
+## 常用命令
+
+```bash
+pnpm typecheck       # TypeScript 类型检查
+pnpm lint            # oxlint 静态检查
+pnpm test            # 单元测试
+pnpm test:e2e        # E2E 测试
+pnpm build           # 生产构建
+pnpm start:prod      # 运行构建产物
+pnpm db:generate     # 后续新增 Drizzle 表后生成迁移
+pnpm db:migrate      # 后续执行数据库迁移
+```
+
+## 目录约定
+
+```text
+src/
+├─ main.ts                 应用启动与全局基础设施装配
+├─ app.module.ts           根模块，只组装基础模块
+├─ config/                 环境变量与 Pino 配置
+├─ common/                 统一响应、异常、校验等通用能力
+├─ database/               Drizzle 连接与 Schema 占位
+├─ health/                 存活检查与数据库就绪检查
+└─ openapi/                Swagger 配置
+```
+
+后续业务按 `模块名/` 组织，例如 `auth/`、`llm-config/`、`conversation/`。每个模块内使用 `controller` 接收 HTTP、`service` 写业务逻辑、`schema` 定义 Zod 入参和 Drizzle 表；不额外引入 Ports、Repository 等抽象层。
+
+完整设计与接入说明见 [NestJS 后端基础架构](../docs/NestJS后端基础架构.md)。
