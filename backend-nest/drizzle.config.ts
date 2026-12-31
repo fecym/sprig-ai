@@ -1,11 +1,11 @@
 import 'dotenv/config';
-import { defineConfig } from 'drizzle-kit';
+import { defineConfig, Config } from 'drizzle-kit';
 
 /**
  * Drizzle Kit 配置。
  *
- * 当前只搭基础架构，schema 文件为空，因此暂时不会生成业务迁移。
- * 后续在 src/database/schema 中新增表后，可在 backend-nest 目录执行：
+ * 所有模块的数据库 Model 统一命名为 *.model.ts。修改 Model 后可在
+ * backend-nest 目录执行：
  *   pnpm db:generate   # 根据 schema 生成 SQL 迁移
  *   pnpm db:migrate    # 执行迁移
  *   pnpm db:studio     # 打开数据查看界面
@@ -20,11 +20,12 @@ if (!databaseUrl) {
 
 export default defineConfig({
   dialect: 'postgresql',
-  schema: './src/database/schema/index.ts',
+  // 全项目 Model 统一使用 *.model.ts 命名，Drizzle Kit 会自动扫描并生成迁移。
+  schema: './src/**/*.model.ts',
   out: './src/database/migrations',
   dbCredentials: {
     url: databaseUrl,
   },
   strict: true,
   verbose: true,
-});
+} as Config);

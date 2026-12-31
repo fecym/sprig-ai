@@ -6,18 +6,12 @@
 
 ## 文档
 
-- [业务需求设计文档](docs/业务需求设计文档.md)
-- [技术架构设计文档](docs/技术架构设计文档.md)
-- [前端接口接入契约](docs/前端接口接入契约.md)
-- [从模型到接口完整示例](docs/从模型到接口示例.md)
-- [通用业务状态码](docs/通用业务状态码.md)
-- [后端依赖管理说明](docs/后端依赖管理说明.md)
-- [数据库迁移说明](docs/数据库迁移说明.md)
-- [日志配置说明](docs/日志配置说明.md)
-- [会话相关业务设计](docs/会话相关业务设计.md)
-- [后续功能规划](docs/后续功能规划.md)
-- [接口字段命名与 Pydantic 使用规范](docs/接口字段命名与Pydantic使用规范.md)
-- [NestJS 后端基础架构](docs/NestJS后端基础架构.md)
+完整文档已按技术栈分类，统一入口见 [Sprig AI 文档总目录](docs/README.md)。
+
+- 通用：产品需求、技术架构、会话设计、业务状态码、后续规划
+- 前端：Vue 3 接口接入契约
+- Node 端：NestJS、Drizzle、migration、Pino、开发规范和模块生成器
+- Python 端：FastAPI、SQLAlchemy、Alembic、uv、Pydantic 和日志
 
 ## 目录
 
@@ -25,7 +19,7 @@
 sprig-ai/
 ├─ frontend/      Vue 3 + TypeScript + Vite + Naive UI + Tailwind CSS
 ├─ backend/       FastAPI + SQLAlchemy + Alembic + uv
-├─ backend-nest/  NestJS + Drizzle + PostgreSQL（基础架构）
+├─ backend-nest/  NestJS + Drizzle + PostgreSQL（基础架构 + 教学示例）
 ├─ deploy/        本地基础设施配置
 └─ docs/          架构与业务文档
 ```
@@ -89,13 +83,13 @@ uv add --dev pytest-cov # 新增开发依赖
 uv remove redis        # 删除依赖
 ```
 
-`pyproject.toml`、`uv.lock` 的职责、各依赖管理方式的对比以及为什么选择 uv，见 [后端依赖管理说明](docs/后端依赖管理说明.md)。
+`pyproject.toml`、`uv.lock` 的职责、各依赖管理方式的对比以及为什么选择 uv，见 [后端依赖管理说明](docs/Python端/后端依赖管理说明.md)。
 
-数据库迁移文件由 Alembic 管理。当前首个迁移只创建用于流程演示的 `demo_notes` 表，正式业务表将在后续模块中逐步添加。为什么数据库可能还没有表、首次如何建库和执行迁移、以后新增模型如何生成迁移，见 [数据库迁移说明](docs/数据库迁移说明.md)。
+数据库迁移文件由 Alembic 管理。当前首个迁移只创建用于流程演示的 `demo_notes` 表，正式业务表将在后续模块中逐步添加。为什么数据库可能还没有表、首次如何建库和执行迁移、以后新增模型如何生成迁移，见 [数据库迁移说明](docs/Python端/数据库迁移说明.md)。
 
 ## NestJS 后端开发（基础架构）
 
-`backend-nest/` 是独立的 NestJS 12 基础工程，当前只包含配置校验、Pino 日志、Drizzle 数据库连接、统一响应/异常、Zod 校验、健康检查和 Swagger，不包含任何核心业务代码，也不会修改现有 FastAPI 后端和数据库表。
+`backend-nest/` 是独立的 NestJS 12 基础工程，包含配置校验、Pino 日志、Drizzle 数据库连接、统一响应/异常、Zod 校验、健康检查、Swagger 和一个隔离的教学模块 `demo-notes`。不包含用户、LLM、会话、消息等核心业务代码，也不会修改现有 FastAPI 后端的正式表。
 
 要求：Node.js 22.12+、pnpm、本机 PostgreSQL。
 
@@ -104,6 +98,7 @@ cd backend-nest
 pnpm install
 cp .env.example .env
 # 编辑 .env，将 DATABASE_URL 改为本机 PostgreSQL 的 postgresql:// 连接串
+pnpm db:migrate
 pnpm start:dev
 ```
 
@@ -111,6 +106,7 @@ pnpm start:dev
 
 - 存活检查：`http://127.0.0.1:3000/api/v1/health/live`
 - 就绪检查：`http://127.0.0.1:3000/api/v1/health/ready`
+- 教学示例：`http://127.0.0.1:3000/api/v1/demo/notes`
 - OpenAPI 文档：`http://127.0.0.1:3000/docs`
 
 常用检查：
@@ -121,9 +117,11 @@ pnpm lint
 pnpm test
 pnpm test:e2e
 pnpm build
+pnpm generate:module user --dry-run  # 预览按项目规范生成模块
+pnpm generate:module user            # 生成模块代码
 ```
 
-当前 Node 后端还没有业务表和迁移，`drizzle.config.ts` 已准备好，后续新增 Drizzle Schema 后再执行 `pnpm db:generate` 和 `pnpm db:migrate`。设计说明见 [NestJS 后端基础架构](docs/NestJS后端基础架构.md)。
+当前唯一迁移只创建教学表 `nest_demo_notes`，不会和 FastAPI 的 `demo_notes` 冲突。学习完整链路请阅读 [NestJS 从模型到接口示例](docs/Node端/NestJS从模型到接口示例.md)，编写新模块前先阅读 [NestJS 开发规范](docs/Node端/NestJS开发规范.md)。
 
 ## 本地 PostgreSQL
 
@@ -151,4 +149,4 @@ uv run alembic current
 docker compose -f deploy/docker-compose.dev.yml up -d
 ```
 
-Docker Compose 默认使用 `sprig / sprig`，与本机 PostgreSQL 二选一。完整排查步骤见 [数据库迁移说明](docs/数据库迁移说明.md)。
+Docker Compose 默认使用 `sprig / sprig`，与本机 PostgreSQL 二选一。完整排查步骤见 [数据库迁移说明](docs/Python端/数据库迁移说明.md)。

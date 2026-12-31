@@ -8,6 +8,7 @@ import { createStandardSchemaValidationPipe } from './common/validation/create-v
 import { validateEnvironment, type AppConfig } from './config/env';
 import { createLoggerParams } from './config/logger.config';
 import { DatabaseModule } from './database/database.module';
+import { DemoNotesModule } from './demo-notes/demo-notes.module';
 import { HealthModule } from './health/health.module';
 
 /**
@@ -41,6 +42,8 @@ import { HealthModule } from './health/health.module';
     }),
     // 数据库模块只负责建立连接池和暴露 Drizzle 实例，不包含任何业务表。
     DatabaseModule,
+    // 教学演示模块：展示 Model -> Schema -> Service -> Controller 的完整链路。
+    DemoNotesModule,
     // 提供进程存活检查与数据库就绪检查。
     HealthModule,
   ],

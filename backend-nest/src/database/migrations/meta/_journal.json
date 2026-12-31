@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1798715058834,
+      "tag": "0000_create_nest_demo_notes",
+      "breakpoints": true
+    }
+  ]
+}

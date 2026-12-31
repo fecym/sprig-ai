@@ -8,7 +8,10 @@ import { z } from 'zod';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { AppError } from './../src/common/errors/app-error';
+import { ErrorCode } from './../src/common/errors/error-code';
 import type { AppConfig } from './../src/config/env';
+import { DemoNoteService } from './../src/demo-notes/demo-note.service';
 
 /** 校验测试请求 Schema；只在 E2E 测试控制器中使用，不属于业务接口。 */
 const validationProbeSchema = z.object({
@@ -30,12 +33,48 @@ class ValidationProbeController {
 describe('NestJS 基础架构 (e2e)', () => {
   let app: INestApplication<App>;
   let databaseExecuteMock: ReturnType<typeof jest.fn<() => Promise<unknown>>>;
+  type AsyncTestMock = ReturnType<
+    typeof jest.fn<(...args: unknown[]) => Promise<unknown>>
+  >;
+  let demoNoteServiceMock: {
+    create: AsyncTestMock;
+    list: AsyncTestMock;
+    getById: AsyncTestMock;
+    update: AsyncTestMock;
+    remove: AsyncTestMock;
+  };
+
+  const demoNote = {
+    id: '7f78b4f8-ee33-4aa9-9be9-403346182e5a',
+    title: '示例标题',
+    content: '示例内容',
+    isPublished: false,
+    createdAt: new Date('2026-12-27T12:00:00.000Z'),
+    updatedAt: new Date('2026-12-27T12:00:00.000Z'),
+  };
 
   beforeAll(async () => {
     // 健康检查只验证是否执行了 SELECT 1，不要求测试机器真的启动 PostgreSQL。
     databaseExecuteMock = jest
       .fn<() => Promise<unknown>>()
       .mockResolvedValue([{ '?column?': 1 }]);
+    demoNoteServiceMock = {
+      create: jest
+        .fn<(...args: unknown[]) => Promise<unknown>>()
+        .mockResolvedValue(demoNote),
+      list: jest
+        .fn<(...args: unknown[]) => Promise<unknown>>()
+        .mockResolvedValue({ total: 1, list: [demoNote] }),
+      getById: jest
+        .fn<(...args: unknown[]) => Promise<unknown>>()
+        .mockResolvedValue(demoNote),
+      update: jest
+        .fn<(...args: unknown[]) => Promise<unknown>>()
+        .mockResolvedValue(demoNote),
+      remove: jest
+        .fn<(...args: unknown[]) => Promise<unknown>>()
+        .mockResolvedValue(undefined),
+    };
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -43,6 +82,8 @@ describe('NestJS 基础架构 (e2e)', () => {
     })
       .overrideProvider(getDrizzleToken())
       .useValue({ execute: databaseExecuteMock })
+      .overrideProvider(DemoNoteService)
+      .useValue(demoNoteServiceMock)
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -138,6 +179,97 @@ describe('NestJS 基础架构 (e2e)', () => {
           message: '请求参数校验失败',
           data: [{ field: 'count' }],
         });
+      });
+  });
+
+  it('演示接口创建成功并把 Zod 默认值传给 Service', async () => {
+    demoNoteServiceMock.create.mockClear();
+
+    await request(app.getHttpServer())
+      .post('/api/v1/demo/notes')
+      .send({ title: '  示例标题  ' })
+      .expect(201)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          code: 0,
+          message: 'success',
+          data: {
+            id: demoNote.id,
+            title: demoNote.title,
+            isPublished: false,
+          },
+        });
+      });
+
+    expect(demoNoteServiceMock.create).toHaveBeenCalledWith({
+      title: '示例标题',
+      content: '',
+      isPublished: false,
+    });
+  });
+
+  it('演示接口列表会把分页参数转换后传给 Service', async () => {
+    demoNoteServiceMock.list.mockClear();
+
+    await request(app.getHttpServer())
+      .get('/api/v1/demo/notes?page=2&size=5&isPublished=true')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          code: 0,
+          data: {
+            total: 1,
+            list: [{ id: demoNote.id }],
+          },
+        });
+      });
+
+    expect(demoNoteServiceMock.list).toHaveBeenCalledWith({
+      page: 2,
+      size: 5,
+      isPublished: true,
+    });
+  });
+
+  it('演示接口非法 UUID 会在进入 Controller 前被拦截', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/demo/notes/not-a-uuid')
+      .expect(422)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          code: 10000,
+          message: '请求参数校验失败',
+          data: [{ field: 'id' }],
+        });
+      });
+  });
+
+  it('Service 抛出 AppError 时演示接口返回统一 404', async () => {
+    demoNoteServiceMock.getById.mockRejectedValueOnce(
+      new AppError({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: '示例记录不存在',
+      }),
+    );
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/demo/notes/${demoNote.id}`)
+      .expect(404)
+      .expect({
+        code: 10001,
+        message: '示例记录不存在',
+        data: null,
+      });
+  });
+
+  it('演示接口删除成功返回 data=null', async () => {
+    await request(app.getHttpServer())
+      .delete(`/api/v1/demo/notes/${demoNote.id}`)
+      .expect(200)
+      .expect({
+        code: 0,
+        message: 'success',
+        data: null,
       });
   });
 });
