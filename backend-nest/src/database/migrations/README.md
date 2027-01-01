@@ -13,7 +13,11 @@
 pnpm db:migrate
 ```
 
-以后修改或新增 `src/**/*.model.ts` 后执行：
+`drizzle.config.ts` 的 `schema` 是显式列表，只包含由 Drizzle 负责结构迁移的 Model。模块生成器会自动把新生成的 Nest 自有 Model 加入列表。
+
+`users` 和 `user_tokens` 当前仍由 Alembic 管理，因此不加入 Drizzle 迁移列表，避免在已有表上重新生成 `CREATE TABLE`。`user_tokens` 的 `user_id` / `jti` 唯一约束已由 Alembic 迁移 `78d44053898a` 管理；等 Nest 正式接管这两张表后，再由唯一迁移所有者调整。
+
+以后修改或新增 Drizzle 自有 Model 后执行：
 
 ```bash
 pnpm db:generate

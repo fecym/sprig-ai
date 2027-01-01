@@ -681,6 +681,38 @@ export function registerAppModule(source, names) {
   );
 }
 
+/** 把新生成的 Model 加入 drizzle.config.ts 的迁移输入数组。 */
+export function registerDrizzleSchemaModel(source, names) {
+  const schemaPath = `./src/${names.pluralKebab}/${names.singularKebab}.model.ts`;
+  if (source.includes(schemaPath)) {
+    return source;
+  }
+
+  const schemaArrayRegex = /(schema:\s*\[)([\s\S]*?)(\])/;
+  const match = schemaArrayRegex.exec(source);
+  if (!match) {
+    throw new Error(
+      '无法定位 drizzle.config.ts 的 schema 数组，请手工加入新 Model 路径。',
+    );
+  }
+
+  const entries = match[2]
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  entries.push(`'${schemaPath}'`);
+  const formattedEntries = entries
+    .map((entry) => `    ${entry.replace(/,$/, '')},`)
+    .join('\n');
+  const replacement = `${match[1]}\n${formattedEntries}\n  ${match[3]}`;
+
+  return (
+    source.slice(0, match.index) +
+    replacement +
+    source.slice(match.index + match[0].length)
+  );
+}
+
 /** 构造本次生成计划；在真正写磁盘前就能完成所有校验和 dry-run 输出。 */
 export function buildGenerationPlan(options) {
   const names = buildNames(options.resource, options.plural);
@@ -721,8 +753,10 @@ export function buildGenerationPlan(options) {
 function buildRegistrationUpdates(root, names) {
   const schemaIndexPath = 'src/database/schema/index.ts';
   const appModulePath = 'src/app.module.ts';
+  const drizzleConfigPath = 'drizzle.config.ts';
   const schemaIndexAbs = resolve(root, schemaIndexPath);
   const appModuleAbs = resolve(root, appModulePath);
+  const drizzleConfigAbs = resolve(root, drizzleConfigPath);
 
   if (!existsSync(schemaIndexAbs)) {
     throw new Error(`找不到 ${schemaIndexPath}，无法自动聚合 Model。`);
@@ -730,11 +764,19 @@ function buildRegistrationUpdates(root, names) {
   if (!existsSync(appModuleAbs)) {
     throw new Error(`找不到 ${appModulePath}，无法自动注册 Module。`);
   }
+  if (!existsSync(drizzleConfigAbs)) {
+    throw new Error(`找不到 ${drizzleConfigPath}，无法登记新 Model 迁移入口。`);
+  }
 
   const schemaSource = readFileSync(schemaIndexAbs, 'utf8');
   const appModuleSource = readFileSync(appModuleAbs, 'utf8');
+  const drizzleConfigSource = readFileSync(drizzleConfigAbs, 'utf8');
   const nextSchemaSource = registerSchemaModel(schemaSource, names);
   const nextAppModuleSource = registerAppModule(appModuleSource, names);
+  const nextDrizzleConfigSource = registerDrizzleSchemaModel(
+    drizzleConfigSource,
+    names,
+  );
 
   const updates = [];
   if (nextSchemaSource !== schemaSource) {
@@ -742,6 +784,12 @@ function buildRegistrationUpdates(root, names) {
   }
   if (nextAppModuleSource !== appModuleSource) {
     updates.push({ path: appModulePath, content: nextAppModuleSource });
+  }
+  if (nextDrizzleConfigSource !== drizzleConfigSource) {
+    updates.push({
+      path: drizzleConfigPath,
+      content: nextDrizzleConfigSource,
+    });
   }
 
   return updates;

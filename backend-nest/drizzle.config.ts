@@ -20,8 +20,11 @@ if (!databaseUrl) {
 
 export default defineConfig({
   dialect: 'postgresql',
-  // 全项目 Model 统一使用 *.model.ts 命名，Drizzle Kit 会自动扫描并生成迁移。
-  schema: './src/**/*.model.ts',
+  // 迁移输入必须显式列出由 Drizzle 拥有结构的 Model。
+  // users / user_tokens 当前仍由 Alembic 管理，因此不能放进这里，否则
+  // db:generate 会尝试在已有数据库上重新 CREATE TABLE。
+  // 新生成的 Nest 自有模块会由 scripts/generate-module.mjs 自动登记。
+  schema: ['./src/demo-notes/demo-note.model.ts'],
   out: './src/database/migrations',
   dbCredentials: {
     url: databaseUrl,

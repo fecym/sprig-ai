@@ -49,6 +49,18 @@ export const schema = {
 `,
   );
 
+  writeFile(
+    'drizzle.config.ts',
+    `import { defineConfig } from 'drizzle-kit';
+
+export default defineConfig({
+  dialect: 'postgresql',
+  schema: ['./src/demo-notes/demo-note.model.ts'],
+  out: './src/database/migrations',
+});
+`,
+  );
+
   function writeFile(relativePath, content) {
     const absolutePath = join(root, relativePath);
     mkdirSync(dirname(absolutePath), { recursive: true });
@@ -132,7 +144,7 @@ describe('generate-module 文件生成', () => {
       });
 
       assert.equal(result.created.length, 6);
-      assert.equal(result.updated.length, 2);
+      assert.equal(result.updated.length, 3);
       assert.equal(existsSync(join(root, 'src/users/user.model.ts')), false);
       assert.equal(
         readFileSync(join(root, 'src/database/schema/index.ts'), 'utf8'),
@@ -211,6 +223,12 @@ describe('generate-module 文件生成', () => {
         /import \{ UsersModule \} from '\.\/users\/users\.module';/,
       );
       assert.match(appModule, /    UsersModule,/);
+
+      const drizzleConfig = readFileSync(
+        join(root, 'drizzle.config.ts'),
+        'utf8',
+      );
+      assert.match(drizzleConfig, /\.\/src\/users\/user\.model\.ts/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
