@@ -49,6 +49,10 @@ describe('环境变量校验', () => {
     ]);
     expect(config.LOG_LEVEL).toBe('debug');
     expect(config.DOCS_ENABLED).toBe(true);
+    expect(config.LOG_TO_FILE).toBe(false);
+    expect(config.LOG_FILE_PATH).toBe('logs/app.log');
+    expect(config.LOG_FILE_MAX_BYTES).toBe(10 * 1024 * 1024);
+    expect(config.LOG_FILE_BACKUP_COUNT).toBe(5);
     expect(config.PORT).toBe(3000);
   });
 
@@ -87,5 +91,35 @@ describe('环境变量校验', () => {
         JWT_EXPIRES_IN: 'forever',
       }),
     ).toThrow(/JWT_EXPIRES_IN/);
+  });
+
+  it('文件日志配置支持布尔和数字字符串', () => {
+    const config = validateEnvironment({
+      ...createBaseEnvironment(),
+      LOG_TO_FILE: 'true',
+      LOG_FILE_PATH: 'logs/custom.log',
+      LOG_FILE_MAX_BYTES: '2048',
+      LOG_FILE_BACKUP_COUNT: '3',
+    });
+
+    expect(config.LOG_TO_FILE).toBe(true);
+    expect(config.LOG_FILE_PATH).toBe('logs/custom.log');
+    expect(config.LOG_FILE_MAX_BYTES).toBe(2048);
+    expect(config.LOG_FILE_BACKUP_COUNT).toBe(3);
+  });
+
+  it('文件日志轮转参数不合法时拒绝启动', () => {
+    expect(() =>
+      validateEnvironment({
+        ...createBaseEnvironment(),
+        LOG_FILE_MAX_BYTES: '100',
+      }),
+    ).toThrow(/LOG_FILE_MAX_BYTES/);
+    expect(() =>
+      validateEnvironment({
+        ...createBaseEnvironment(),
+        LOG_FILE_BACKUP_COUNT: '0',
+      }),
+    ).toThrow(/LOG_FILE_BACKUP_COUNT/);
   });
 });

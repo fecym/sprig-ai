@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { resolve } from 'node:path';
 import type { ConfigService } from '@nestjs/config';
 import type { Params } from 'nestjs-pino';
 import { stdTimeFunctions } from 'pino';
@@ -39,7 +40,53 @@ export function createLoggerParams(
   const logLevel = configService.getOrThrow('LOG_LEVEL');
   const serviceName = configService.getOrThrow('APP_NAME');
   const serviceVersion = configService.getOrThrow('APP_VERSION');
+  const logToFile = configService.getOrThrow('LOG_TO_FILE');
+  const logFilePath = configService.getOrThrow('LOG_FILE_PATH');
+  const logFileMaxBytes = configService.getOrThrow('LOG_FILE_MAX_BYTES');
+  const logFileBackupCount = configService.getOrThrow('LOG_FILE_BACKUP_COUNT');
   const isDevelopment = environment === 'development';
+
+  // 开发环境控制台使用彩色可读格式；生产环境控制台保持单行 JSON。
+  const consoleTarget = isDevelopment
+    ? {
+        target: 'pino-pretty',
+        options: {
+          colorize: true,
+          translateTime: 'SYS:standard',
+          ignore: 'pid,hostname',
+        },
+      }
+    : {
+        // destination=1 表示写入 stdout。
+        target: 'pino/file',
+        options: {
+          destination: 1,
+        },
+      };
+
+  // pino-roll 的数字 size 单位是 MB；这里把环境变量的字节数转换后传入。
+  const logFileTarget = logToFile
+    ? {
+        target: 'pino-roll',
+        options: {
+          file: resolve(process.cwd(), logFilePath),
+          size: logFileMaxBytes / (1024 * 1024),
+          limit: {
+            count: logFileBackupCount,
+          },
+          mkdir: true,
+        },
+      }
+    : null;
+
+  // 不写文件时保持原行为；开启文件日志后同时保留控制台输出，文件始终为 JSON。
+  const transport = logFileTarget
+    ? {
+        targets: [consoleTarget, logFileTarget],
+      }
+    : isDevelopment
+      ? consoleTarget
+      : undefined;
 
   return {
     pinoHttp: {
@@ -51,10 +98,8 @@ export function createLoggerParams(
         version: serviceVersion,
         environment,
       },
-      // 把数字级别转换成 info / warn / error 等可读级别名。
-      formatters: {
-        level: (label) => ({ level: label }),
-      },
+      // Pino 使用 transport 时不允许顶层自定义 formatters.level，因此保留
+      // Pino 标准数字级别；pino-pretty 会自动显示为 INFO/WARN/ERROR。
       genReqId: (request, response) => resolveRequestId(request, response),
       // 自动访问日志也把请求 ID 放在顶层，便于日志平台统一按 requestId 检索。
       customProps: (request) => ({ requestId: request.id }),
@@ -82,16 +127,7 @@ export function createLoggerParams(
         ],
         censor: '[REDACTED]',
       },
-      transport: isDevelopment
-        ? {
-            target: 'pino-pretty',
-            options: {
-              colorize: true,
-              translateTime: 'SYS:standard',
-              ignore: 'pid,hostname',
-            },
-          }
-        : undefined,
+      transport,
     },
   };
 }

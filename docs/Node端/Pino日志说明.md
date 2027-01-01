@@ -66,6 +66,7 @@ pino
 pino-http
 nestjs-pino
 pino-pretty
+pino-roll
 ```
 
 它们不是重复的，而是分工不同。
@@ -147,7 +148,7 @@ NestJS 业务代码
 Pino 默认输出 JSON。JSON 适合生产采集，但人眼看起来累：
 
 ```json
-{"level":"info","msg":"request completed","responseTime":3}
+{"level":30,"msg":"request completed","responseTime":3}
 ```
 
 `pino-pretty` 把同一份 JSON 格式化成：
@@ -157,7 +158,7 @@ Pino 默认输出 JSON。JSON 适合生产采集，但人眼看起来累：
     responseTime: 3
 ```
 
-当前项目只在 `NODE_ENV=development` 时启用 `pino-pretty`。生产环境不启用，保持原始 JSON。
+当前项目只在 `NODE_ENV=development` 的控制台输出中启用 `pino-pretty`。生产环境和磁盘文件保持标准 Pino JSON。
 
 注意：`pino-pretty` 是展示层工具，不是生产日志基础设施的必需品，不要把它当成日志数据源。
 
@@ -194,6 +195,9 @@ pino-http 记录请求完成：statusCode、responseTime
 输出到 stdout
   ├─ development：pino-pretty 可读文本
   └─ production：单行 JSON
+
+可选 LOG_TO_FILE=true
+  └─ pino-roll：同时写入 JSON 磁盘文件并按大小轮转
 ```
 
 ## 5. 当前 `logger.config.ts` 逐项说明
@@ -209,6 +213,29 @@ export function createLoggerParams(
   const serviceName = configService.getOrThrow('APP_NAME');
   const serviceVersion = configService.getOrThrow('APP_VERSION');
   const isDevelopment = environment === 'development';
+  const logToFile = configService.getOrThrow('LOG_TO_FILE');
+  const logFilePath = configService.getOrThrow('LOG_FILE_PATH');
+  const logFileMaxBytes = configService.getOrThrow('LOG_FILE_MAX_BYTES');
+  const logFileBackupCount = configService.getOrThrow('LOG_FILE_BACKUP_COUNT');
+
+  const consoleTarget = isDevelopment
+    ? {
+        target: 'pino-pretty',
+        options: { colorize: true, translateTime: 'SYS:standard' },
+      }
+    : { target: 'pino/file', options: { destination: 1 } };
+
+  const logFileTarget = logToFile
+    ? {
+        target: 'pino-roll',
+        options: {
+          file: resolve(process.cwd(), logFilePath),
+          size: logFileMaxBytes / (1024 * 1024),
+          limit: { count: logFileBackupCount },
+          mkdir: true,
+        },
+      }
+    : null;
 
   return {
     pinoHttp: {
@@ -218,9 +245,6 @@ export function createLoggerParams(
         service: serviceName,
         version: serviceVersion,
         environment,
-      },
-      formatters: {
-        level: (label) => ({ level: label }),
       },
       genReqId: (request, response) => resolveRequestId(request, response),
       customProps: (request) => ({ requestId: request.id }),
@@ -243,16 +267,11 @@ export function createLoggerParams(
         ],
         censor: '[REDACTED]',
       },
-      transport: isDevelopment
-        ? {
-            target: 'pino-pretty',
-            options: {
-              colorize: true,
-              translateTime: 'SYS:standard',
-              ignore: 'pid,hostname',
-            },
-          }
-        : undefined,
+      transport: logFileTarget
+        ? { targets: [consoleTarget, logFileTarget] }
+        : isDevelopment
+          ? consoleTarget
+          : undefined,
     },
   };
 }
@@ -265,12 +284,13 @@ export function createLoggerParams(
 | `level` | 日志最低输出级别，来自 `LOG_LEVEL` |
 | `timestamp` | 使用 ISO 时间，例如 `2026-12-27T12:00:00.000Z` |
 | `base` | 每条日志都带 `service`、`version`、`environment` |
-| `formatters.level` | 把数字级别变成 `info`、`warn`、`error` |
 | `genReqId` | 读取或生成请求 ID，并设置响应头 |
 | `customProps` | 把请求 ID 放在日志顶层，方便统一查询 |
 | `customLogLevel` | 根据 HTTP 状态自动决定 `info` / `warn` / `error` |
 | `redact` | 自动脱敏 Authorization、Cookie、API Key 等 |
-| `transport` | 开发环境使用 `pino-pretty`，生产环境输出 JSON |
+| `transport` | 不写文件时，开发用 `pino-pretty`、生产直接 stdout；`LOG_TO_FILE=true` 时同时启用控制台和 `pino-roll` |
+
+说明：Pino 启用 `transport` 时不允许顶层自定义 `formatters.level`，因此 JSON 中使用标准数字级别（例如 `info=30`），`pino-pretty` 会自动把它显示成 `INFO`。
 
 ## 6. 开发环境和生产环境
 
@@ -321,7 +341,7 @@ LOG_LEVEL=info
 生产样例：
 
 ```json
-{"level":"info","time":"2026-12-27T12:00:00.000Z","service":"Sprig AI Node API","version":"0.1.0","environment":"production","requestId":"9dd8b2d8-4ec4-4af3-8a36-8aecf777f94a","req":{"id":"9dd8b2d8-4ec4-4af3-8a36-8aecf777f94a","method":"GET","url":"/api/v1/demo/notes"},"res":{"statusCode":200},"responseTime":3,"msg":"request completed"}
+{"level":30,"time":"2026-12-27T12:00:00.000Z","service":"Sprig AI Node API","version":"0.1.0","environment":"production","requestId":"9dd8b2d8-4ec4-4af3-8a36-8aecf777f94a","req":{"id":"9dd8b2d8-4ec4-4af3-8a36-8aecf777f94a","method":"GET","url":"/api/v1/demo/notes"},"res":{"statusCode":200},"responseTime":3,"msg":"request completed"}
 ```
 
 ## 7. 日志级别
@@ -525,23 +545,38 @@ res.headers["set-cookie"]
 
 ## 12. 日志输出到哪里
 
-当前 NestJS 项目的策略：
+当前支持两种模式。
 
-```text
-开发环境 → stdout，经过 pino-pretty 格式化
-生产环境 → stdout，输出单行 JSON
+### 12.1 默认：只输出 stdout
+
+```dotenv
+LOG_TO_FILE=false
 ```
 
-这是常见的容器化应用做法：应用只写 stdout，由 Docker / Kubernetes / 日志采集器负责收集、轮转和归档。
+- 开发环境控制台经过 `pino-pretty` 格式化；
+- 生产环境控制台输出单行 JSON；
+- 由 Docker / Kubernetes / 日志采集器负责收集、轮转和归档。
 
-如果只是本地临时保存日志，可以重定向：
+这是容器化部署的推荐默认值。
 
-```bash
-cd backend-nest
-pnpm start:dev > logs/app.log 2>&1
+### 12.2 可选：同时写本地磁盘
+
+```dotenv
+LOG_TO_FILE=true
+LOG_FILE_PATH=logs/app.log
+LOG_FILE_MAX_BYTES=10485760
+LOG_FILE_BACKUP_COUNT=5
 ```
 
-如果未来确实需要应用自己写文件，应增加带滚动切割能力的 Pino transport（例如日志轮转插件），不要直接把 `pino-pretty` 当文件日志方案。
+- 控制台仍保留输出；
+- 磁盘文件始终输出标准 JSON；
+- 使用 `pino-roll` 按 `LOG_FILE_MAX_BYTES` 轮转；
+- `LOG_FILE_BACKUP_COUNT` 控制保留的历史文件数量；
+- 相对路径以启动进程的工作目录为基准；
+- `pino-roll` 会给当前文件追加轮转编号，例如 `logs/app.1.log`；
+- 默认关闭，避免容器只读文件系统或平台日志重复采集。
+
+`pino-roll` 的 `size` 单位是 MB，代码会把 `LOG_FILE_MAX_BYTES` 转换后再传给 transport。
 
 ## 13. 常见问题
 

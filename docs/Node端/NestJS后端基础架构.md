@@ -176,6 +176,10 @@ HTTP 请求
 | `DOCS_ENABLED` | 开发/测试为 `true`，生产为 `false` | 是否启用 Swagger                          |
 | `DATABASE_URL` | 必填                        | 必须是 `postgresql://` 或 `postgres://`   |
 | `LOG_LEVEL`    | 开发环境 `debug`，其他环境 `info`  | Pino 日志级别                             |
+| `LOG_TO_FILE`  | `false`                   | 是否同时写入本地文件                            |
+| `LOG_FILE_PATH` | `logs/app.log`           | 文件日志路径，相对启动进程当前目录                     |
+| `LOG_FILE_MAX_BYTES` | `10485760`          | 单个日志文件最大字节数，默认 10 MB                   |
+| `LOG_FILE_BACKUP_COUNT` | `5`                | 保留的历史日志文件数量                           |
 | `CORS_ORIGINS` | `http://localhost:5173`   | 多个来源用逗号分隔，支持 `*`                      |
 
 启动前执行：
@@ -341,6 +345,7 @@ pnpm db:migrate
 
 - 开发环境：`pino-pretty` 输出可读日志；
 - 生产环境：单行 JSON 输出到 stdout；
+- 可选文件输出：`LOG_TO_FILE=true` 时同时写控制台和 `pino-roll` 轮转文件；
 - 每条日志带 `service`、`version`、`environment`；
 - HTTP 请求带 `requestId`；
 - 自动生成或透传 `X-Request-ID`，并写入响应头；

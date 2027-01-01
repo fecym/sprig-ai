@@ -100,6 +100,24 @@ const rawEnvironmentSchema = z.object({
       '必须是 postgresql:// 或 postgres:// 开头的 PostgreSQL 连接串',
     ),
   LOG_LEVEL: logLevelSchema,
+  // 是否同时写入本地文件；容器化部署默认关闭，交给 stdout 采集。
+  LOG_TO_FILE: optionalBooleanFromEnv,
+  LOG_FILE_PATH: z
+    .string()
+    .trim()
+    .min(1, 'LOG_FILE_PATH 不能为空')
+    .default('logs/app.log'),
+  LOG_FILE_MAX_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1024, 'LOG_FILE_MAX_BYTES 不能小于 1024')
+    .default(10 * 1024 * 1024),
+  LOG_FILE_BACKUP_COUNT: z.coerce
+    .number()
+    .int()
+    .min(1, 'LOG_FILE_BACKUP_COUNT 不能小于 1')
+    .max(100, 'LOG_FILE_BACKUP_COUNT 不能超过 100')
+    .default(5),
   CORS_ORIGINS: z
     .string()
     .default('http://localhost:5173')
@@ -138,6 +156,7 @@ export const environmentSchema = rawEnvironmentSchema.transform(
       (environment.NODE_ENV === 'development' ? 'debug' : 'info'),
     DOCS_ENABLED:
       environment.DOCS_ENABLED ?? environment.NODE_ENV !== 'production',
+    LOG_TO_FILE: environment.LOG_TO_FILE ?? false,
   }),
 );
 
