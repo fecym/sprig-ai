@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import ForeignKey, String, Uuid
+from sqlalchemy import ForeignKey, String, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -55,6 +55,12 @@ class User(Base):
 
 class UserToken(Base):
     __tablename__ = "user_tokens"
+    __table_args__ = (
+        # 单账号单会话：一个用户只允许一条当前 token。
+        UniqueConstraint("user_id", name="uq_user_tokens_user_id"),
+        # jti 是 JWT 唯一标识，不允许重复。
+        UniqueConstraint("jti", name="uq_user_tokens_jti"),
+    )
     # UUID 由应用侧生成，提交 flush 时自动填入，不依赖 PostgreSQL 扩展。
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
