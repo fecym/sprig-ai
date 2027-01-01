@@ -45,16 +45,14 @@ src/demo-notes/
 ├─ demo-note.schema.ts      Zod 入参 Schema 与类型
 ├─ demo-note.service.ts     业务逻辑
 ├─ demo-note.controller.ts  HTTP 接口
-├─ demo-notes.module.ts     模块组装
-├─ demo-note.schema.spec.ts Schema 单元测试
-└─ demo-note.service.spec.ts Service 单元测试
+└─ demo-notes.module.ts     模块组装
 ```
 
 约定：
 
 - 表/资源文件用单数：`demo-note.*.ts`；
 - Module 用复数功能名：`demo-notes.module.ts`；
-- 测试文件与源文件同名，以 `.spec.ts` 结尾；
+- 只有关键逻辑需要测试时，测试文件与源文件同名并以 `.spec.ts` 结尾；不默认给每个模块创建测试；
 - E2E 测试放在 `test/*.e2e-spec.ts`；
 - 不要用 `index.ts` 藏业务实现，统一出口只用于聚合，例如 `database/schema/index.ts`。
 
@@ -305,10 +303,15 @@ pnpm generate:module user --no-register
 src/users/
 ├─ user.model.ts           Drizzle Model，包含 id、name、timestamps()
 ├─ user.schema.ts          Zod 创建/更新/分页/路径参数 Schema
-├─ user.schema.spec.ts     Schema 单元测试
 ├─ user.service.ts         Drizzle 注入、分页和 CRUD 骨架
 ├─ user.controller.ts      REST Controller，统一响应与 Zod 校验
 └─ users.module.ts         Module 组装
+```
+
+默认不生成测试文件。只有明确需要时才使用：
+
+```bash
+pnpm generate:module user --with-test
 ```
 
 默认还会自动完成三件事：
@@ -331,7 +334,7 @@ src/users/
 2. 根据业务修改 Model、Schema、Service 和 Controller；
 3. 执行 `pnpm db:generate --name create_xxx` 生成迁移；
 4. 人工检查 SQL，确认表归属后再执行 `pnpm db:migrate`；
-5. 补充 Service 单测和 E2E 测试。
+5. 只有涉及认证、权限、数据一致性等关键链路时，再补充必要测试。
 
 生成器源码位于 `backend-nest/scripts/generate-module.mjs`，测试位于 `backend-nest/scripts/generate-module.test.mjs`。
 
@@ -674,19 +677,32 @@ Pino 的原理、`pino-http`、`nestjs-pino`、开发/生产日志格式、请�
 
 ## 11. 测试规范
 
-每个功能模块至少覆盖：
+本项目不追求“每个方法都配套单元测试”，按风险决定测试投入：
 
-1. **Schema 测试**：默认值、trim、类型转换、非法输入；
-2. **Service 测试**：mock Drizzle 或外部依赖，覆盖成功、查不到、重复、失败分支；
-3. **E2E 测试**：验证路由、全局 Pipe、Interceptor、Filter 和状态码。
+### 11.1 必须写的场景
 
-要求：
+- JWT、登录态、单账号单会话；
+- 用户状态、权限等安全逻辑；
+- 密码、密钥、加密等安全处理；
+- 上下文裁剪、额度计算等复杂纯逻辑；
+- 数据迁移和高风险数据库约束；
+- 修复线上 bug 时，补一个能防止复发的回归测试。
 
-- 普通 `pnpm test` 不依赖本机 PostgreSQL；
-- E2E 不依赖真实外部服务，必要依赖使用 `.overrideProvider(...).useValue(...)`；
-- 测试名描述行为，不写 “test1”；
-- 修 bug 时先补一个能复现问题的测试；
-- 不为了覆盖率写只调用方法、没有断言的测试。
+### 11.2 通常不需要写的场景
+
+- 简单 CRUD、字段透传；
+- Controller 只调用一个 Service；
+- 直白的 getter、DTO 映射、默认配置；
+- 用大量 mock 复刻 Drizzle 的链式查询，这会把测试和实现细节绑死；
+- 单纯为了让覆盖率数字好看。
+
+### 11.3 优先级
+
+1. 少量接口级 E2E / 真实数据库冒烟，优先验证完整链路；
+2. 只对安全、认证、上下文裁剪等复杂逻辑写单元测试；
+3. 普通模块以 `typecheck + lint + build + 手工接口验证` 为主；
+4. 没有 CI 自动执行时，不堆维护成本高的测试；
+5. 测试名描述行为，不写没有断言的空测试。
 
 ## 12. 提交前检查清单
 

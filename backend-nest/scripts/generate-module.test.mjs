@@ -107,6 +107,7 @@ describe('generate-module CLI 参数', () => {
       'llm-config',
       '--dry-run',
       '--no-register',
+      '--with-test',
       '--plural',
       'llm-configs',
     ]);
@@ -115,6 +116,7 @@ describe('generate-module CLI 参数', () => {
     assert.equal(options.plural, 'llm-configs');
     assert.equal(options.dryRun, true);
     assert.equal(options.register, false);
+    assert.equal(options.withTest, true);
   });
 
   it('缺少资源名时报错', () => {
@@ -143,7 +145,7 @@ describe('generate-module 文件生成', () => {
         register: true,
       });
 
-      assert.equal(result.created.length, 6);
+      assert.equal(result.created.length, 5);
       assert.equal(result.updated.length, 3);
       assert.equal(existsSync(join(root, 'src/users/user.model.ts')), false);
       assert.equal(
@@ -173,11 +175,14 @@ describe('generate-module 文件生成', () => {
       assert.deepEqual(result.created, [
         'src/users/user.model.ts',
         'src/users/user.schema.ts',
-        'src/users/user.schema.spec.ts',
         'src/users/user.service.ts',
         'src/users/user.controller.ts',
         'src/users/users.module.ts',
       ]);
+      assert.equal(
+        existsSync(join(root, 'src/users/user.schema.spec.ts')),
+        false,
+      );
 
       const model = readFileSync(join(root, 'src/users/user.model.ts'), 'utf8');
       assert.match(model, /export const users = pgTable\(\s*'users'/);
@@ -262,6 +267,28 @@ describe('generate-module 文件生成', () => {
       assert.equal(
         readFileSync(join(root, 'src/app.module.ts'), 'utf8'),
         appModuleBefore,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('只有显式 --with-test 才生成 Schema 测试文件', () => {
+    const root = createFixture();
+    try {
+      const result = runGenerator({
+        root,
+        resource: 'user',
+        plural: null,
+        dryRun: false,
+        register: false,
+        withTest: true,
+      });
+
+      assert.equal(result.created.length, 6);
+      assert.equal(
+        existsSync(join(root, 'src/users/user.schema.spec.ts')),
+        true,
       );
     } finally {
       rmSync(root, { recursive: true, force: true });

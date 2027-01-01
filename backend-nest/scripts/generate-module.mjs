@@ -729,10 +729,6 @@ export function buildGenerationPlan(options) {
       content: renderSchema(names),
     },
     {
-      path: `${basePath}/${names.singularKebab}.schema.spec.ts`,
-      content: renderSchemaSpec(names),
-    },
-    {
       path: `${basePath}/${names.singularKebab}.service.ts`,
       content: renderService(names),
     },
@@ -745,6 +741,14 @@ export function buildGenerationPlan(options) {
       content: renderModule(names),
     },
   ];
+
+  // 默认不生成测试文件；只有显式传 --with-test 时才创建最小 Schema 测试。
+  if (options.withTest) {
+    files.splice(2, 0, {
+      path: `${basePath}/${names.singularKebab}.schema.spec.ts`,
+      content: renderSchemaSpec(names),
+    });
+  }
 
   return { names, files, updates: [] };
 }
@@ -875,11 +879,13 @@ export function printHelp() {
   pnpm generate:module user --dry-run
   pnpm generate:module person --plural people
   pnpm generate:module user --no-register
+  pnpm generate:module user --with-test
 
 选项：
   --plural <name>   手工指定复数资源名
   --dry-run         只显示将要创建/修改的文件，不写磁盘
   --no-register     不自动修改 app.module.ts 和 database/schema/index.ts
+  --with-test       额外生成一个最小 Schema 测试（默认不生成）
   --root <path>     指定项目根目录，默认当前目录
   -h, --help        显示帮助`);
 }
@@ -891,6 +897,7 @@ export function parseCliArgs(argv) {
     plural: null,
     dryRun: false,
     register: true,
+    withTest: false,
     root: process.cwd(),
     help: false,
   };
@@ -907,6 +914,10 @@ export function parseCliArgs(argv) {
     }
     if (argument === '--no-register') {
       options.register = false;
+      continue;
+    }
+    if (argument === '--with-test') {
+      options.withTest = true;
       continue;
     }
     if (argument === '--plural' || argument === '--root') {
@@ -975,7 +986,7 @@ export function main(argv = process.argv.slice(2)) {
       `  2. 执行 pnpm db:generate --name create_${result.names.pluralSnake}`,
     );
     console.log('  3. 检查生成的 SQL，确认表归属后再执行 pnpm db:migrate');
-    console.log('  4. 补充 Service 单元测试和 E2E 测试');
+    console.log('  4. 仅针对关键业务链路补充必要测试');
   } catch (error) {
     console.error(
       `生成失败：${error instanceof Error ? error.message : String(error)}`,

@@ -93,12 +93,15 @@ src/
 
 ## 按项目规范生成模块
 
-项目内置生成器会创建 `model`、`schema`、`service`、`controller`、`module` 和 Schema 测试，自动聚合 Model、注册 Module，并在本地有 Prettier 时自动格式化：
+项目内置生成器默认创建 `model`、`schema`、`service`、`controller`、`module`，自动聚合 Model、注册 Module，并在本地有 Prettier 时自动格式化：
 
 ```bash
 cd backend-nest
 pnpm generate:module user --dry-run
 pnpm generate:module user
+
+# 只有明确需要时才额外生成最小 Schema 测试
+pnpm generate:module user --with-test
 ```
 
 生成后按照终端提示修改 `name` 占位字段，再执行 `pnpm db:generate` 和 `pnpm db:migrate`。生成器不会自动迁移数据库。

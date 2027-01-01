@@ -30,17 +30,17 @@ const userOut: UserOut = {
 
 function createService() {
   const userService = {
-    findForLogin: jest.fn<(identifier: string) => Promise<UserEntity | null>>(),
-    createUser: jest.fn<(...args: unknown[]) => Promise<UserEntity>>(),
-    toPublicUser: jest.fn((_user: UserEntity) => userOut),
+    findForLogin: jest.fn<(...args: any[]) => Promise<UserEntity | null>>(),
+    createUser: jest.fn<(...args: any[]) => Promise<UserEntity>>(),
+    toPublicUser: jest.fn<(...args: any[]) => UserOut>(() => userOut),
   };
   const passwordService = {
-    hash: jest.fn<(password: string) => Promise<string>>(),
-    verify: jest.fn<(password: string, hash: string) => Promise<boolean>>(),
+    hash: jest.fn<(...args: any[]) => Promise<string>>(),
+    verify: jest.fn<(...args: any[]) => Promise<boolean>>(),
   };
   const authTokenService = {
-    issueAccessToken: jest.fn<(userId: string) => Promise<string>>(),
-    revoke: jest.fn<(userId: string) => Promise<void>>(),
+    issueAccessToken: jest.fn<(...args: any[]) => Promise<string>>(),
+    revoke: jest.fn<(...args: any[]) => Promise<void>>(),
   };
 
   return {
@@ -55,7 +55,7 @@ function createService() {
   };
 }
 
-describe('AuthService', () => {
+describe('AuthService 关键流程', () => {
   it('注册时先哈希密码，再交给 UserService 创建用户', async () => {
     const { service, userService, passwordService } = createService();
     passwordService.hash.mockResolvedValue('$argon2id$new-hash');
@@ -71,63 +71,30 @@ describe('AuthService', () => {
     ).resolves.toEqual(userOut);
 
     expect(passwordService.hash).toHaveBeenCalledWith('sprig1234');
-    expect(userService.createUser).toHaveBeenCalledWith({
-      username: 'demo',
-      phone: undefined,
-      passwordHash: '$argon2id$new-hash',
-      displayName: '演示用户',
-    });
-  });
-
-  it('用户名或手机号登录成功后签发唯一 access token', async () => {
-    const { service, userService, passwordService, authTokenService } =
-      createService();
-    userService.findForLogin.mockResolvedValue(userEntity);
-    passwordService.verify.mockResolvedValue(true);
-    authTokenService.issueAccessToken.mockResolvedValue('access-token');
-
-    await expect(
-      service.login({ username: '13800138000', password: 'sprig1234' }),
-    ).resolves.toEqual({ accessToken: 'access-token', user: userOut });
-
-    expect(userService.findForLogin).toHaveBeenCalledWith('13800138000');
-    expect(authTokenService.issueAccessToken).toHaveBeenCalledWith(
-      userEntity.id,
+    expect(userService.createUser).toHaveBeenCalledWith(
+      expect.objectContaining({ passwordHash: '$argon2id$new-hash' }),
     );
   });
 
-  it('密码错误时返回 AUTH_INVALID_CREDENTIALS，不签发 token', async () => {
+  it('登录成功签发 token，密码错误时不签发 token', async () => {
     const { service, userService, passwordService, authTokenService } =
       createService();
     userService.findForLogin.mockResolvedValue(userEntity);
-    passwordService.verify.mockResolvedValue(false);
+    passwordService.verify.mockResolvedValueOnce(true);
+    authTokenService.issueAccessToken.mockResolvedValue('access-token');
 
+    await expect(
+      service.login({ username: 'demo', password: 'sprig1234' }),
+    ).resolves.toEqual({ accessToken: 'access-token', user: userOut });
+    expect(authTokenService.issueAccessToken).toHaveBeenCalledWith(
+      userEntity.id,
+    );
+
+    authTokenService.issueAccessToken.mockClear();
+    passwordService.verify.mockResolvedValueOnce(false);
     await expect(
       service.login({ username: 'demo', password: 'wrong-password' }),
     ).rejects.toMatchObject({ code: 11000 });
     expect(authTokenService.issueAccessToken).not.toHaveBeenCalled();
-  });
-
-  it('禁用账号登录也返回统一凭证错误，避免账号枚举', async () => {
-    const { service, userService, passwordService, authTokenService } =
-      createService();
-    userService.findForLogin.mockResolvedValue({
-      ...userEntity,
-      status: 'disabled',
-    });
-    passwordService.verify.mockResolvedValue(true);
-
-    await expect(
-      service.login({ username: 'demo', password: 'sprig1234' }),
-    ).rejects.toMatchObject({ code: 11000 });
-    expect(authTokenService.issueAccessToken).not.toHaveBeenCalled();
-  });
-
-  it('退出登录会吊销当前用户唯一会话', async () => {
-    const { service, authTokenService } = createService();
-
-    await service.logout(userEntity.id);
-
-    expect(authTokenService.revoke).toHaveBeenCalledWith(userEntity.id);
   });
 });

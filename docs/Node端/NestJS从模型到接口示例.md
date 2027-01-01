@@ -16,7 +16,7 @@ PostgreSQL 表
   → Service 业务逻辑
   → Controller HTTP 接口
   → 统一响应与异常
-  → 单元测试 / E2E 测试
+  → 必要的接口冒烟 / E2E 测试
 ```
 
 实现以下接口：
@@ -38,9 +38,7 @@ backend-nest/src/
 │  ├─ demo-note.schema.ts      ② Zod 请求 Schema
 │  ├─ demo-note.service.ts     ③ 业务逻辑与数据库操作
 │  ├─ demo-note.controller.ts  ④ HTTP 接口
-│  ├─ demo-notes.module.ts     ⑤ 模块组装
-│  ├─ demo-note.schema.spec.ts Schema 单元测试
-│  └─ demo-note.service.spec.ts Service 单元测试
+│  └─ demo-notes.module.ts     ⑤ 模块组装
 ├─ database/
 │  ├─ columns/timestamps.ts   公共时间列（createdAt / updatedAt）
 │  ├─ schema/index.ts          Model 聚合出口
@@ -493,7 +491,7 @@ http://127.0.0.1:3000/docs
 6. 把 `demo-note.service.ts` 改成真实业务和错误码；
 7. 把 `demo-note.controller.ts` 改成真实路径，例如 `llm-configs`；
 8. 新建 `llm-config.module.ts` 并导入 `AppModule`；
-9. 写 Schema 单测、Service 单测和 E2E；
+9. 只对关键链路补少量测试，普通示例通过接口 E2E 或手工冒烟验证；
 10. 更新接口文档。
 
 ## 11. 示例测试
@@ -504,10 +502,10 @@ pnpm test
 pnpm test:e2e
 ```
 
-当前测试关注：
+当前测试策略：
 
-- Schema 默认值、trim、数字/布尔转换、非法 UUID、空更新；
-- Service 分页、404、重复创建、唯一约束异常、成功写入；
-- E2E 路由、统一响应、422 参数校验、404 业务异常、删除返回 `data: null`。
+- 项目级单元测试只保留启动配置、密码哈希、AuthService 和 JWT 校验等高风险逻辑；
+- 教学示例通过 E2E 和真实接口冒烟验证，不再为每个 Schema / Service 写 mock 单测；
+- 模块生成器默认不生成测试文件，需要时使用 `pnpm generate:module user --with-test`。
 
 普通测试使用 mock，不要求本机 PostgreSQL 必须启动；实际操作示例接口前需要先执行 `pnpm db:migrate`。

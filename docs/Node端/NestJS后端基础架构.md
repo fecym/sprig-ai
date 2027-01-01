@@ -407,8 +407,8 @@ pnpm start:dev
 
 测试说明：
 
-- 单元测试覆盖配置校验、响应包装、全局异常、Zod 校验管道和数据库健康检查；
-- 教学示例还覆盖 Schema、Service 和完整 demo E2E；
+- 单元测试只保留启动配置、密码哈希、AuthService 和 JWT 校验等高风险逻辑；
+- E2E 覆盖健康检查、统一响应、Zod 校验、教学 demo 与鉴权路由链路；
 - 模块生成器使用 Node 内置测试运行器，覆盖命名转换、dry-run、自动注册和防覆盖；
 - E2E 测试使用 mock Drizzle 实例，不依赖本机 PostgreSQL 是否启动；
 - 真正调用 `/api/v1/demo/notes` 前，需要先执行 `pnpm db:migrate` 创建 `nest_demo_notes`；健康检查也只会执行 `SELECT 1`

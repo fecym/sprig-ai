@@ -857,13 +857,16 @@ AdminModule → AuthModule + UsersModule
 
 ## 15. 测试清单
 
-### 15.1 单元测试
+测试按“关键链路少量覆盖”的原则保留，不为每个方法堆 mock 单测。
 
-- `PasswordService`：哈希不等于明文、正确密码通过、错误密码失败；
-- `UserService`：注册成功、用户名/手机号重复、用户名规范化、手机号规范化、资料更新、输出不包含 `passwordHash`；
-- `AuthTokenService`：首次登录插入、第二次登录更新同一条记录、jti 变化后旧 token 失效、过期 token 失效、退出删除记录；
-- `AuthService`：用户名登录、手机号登录、错误密码、禁用账号、注册后不自动登录；
-- `JwtAuthGuard`：无 Token、非法签名、过期、jti 被替换、用户被禁用、正常通过。
+### 15.1 保留的单元测试
+
+- 启动配置校验：必填配置、JWT 和文件日志安全项；
+- `PasswordService`：Argon2id 哈希与密码校验；
+- `AuthService`：注册密码哈希、登录签发、错误密码失败；
+- `AuthTokenService`：JWT 过期时间解析、验签成功/过期/非法映射。
+
+JWT、单会话、用户状态和完整路由链路由一套 E2E 与真实 PostgreSQL 冒烟覆盖。
 
 ### 15.2 E2E 测试
 
