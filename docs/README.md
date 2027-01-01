@@ -31,6 +31,7 @@ NestJS 12 + TypeScript + Drizzle ORM + PostgreSQL：
 | 文档 | 内容 |
 | --- | --- |
 | [NestJS 后端基础架构](Node端/NestJS后端基础架构.md) | NestJS 基础工程、配置、日志、数据库、健康检查、Swagger |
+| [NestJS 鉴权与用户模块设计](Node端/NestJS鉴权与用户模块设计.md) | 用户、JWT、user_token、单账号单会话、Guard 和接口设计 |
 | [NestJS 开发规范](Node端/NestJS开发规范.md) | 分层、命名、DTO/Zod、Nest CLI、自定义生成器、依赖注入、异常、测试和提交清单 |
 | [NestJS 从模型到接口示例](Node端/NestJS从模型到接口示例.md) | `demo-notes` 从 Drizzle Model 到 Controller 的逐层说明 |
 | [Drizzle ORM 与数据库迁移说明](Node端/DrizzleORM与数据库迁移说明.md) | Drizzle Model、查询、migrate 概念、`drizzle-kit` 命令和团队协作 |
@@ -64,10 +65,11 @@ FastAPI + SQLAlchemy + Alembic + uv：
 ### 准备开发 NestJS 后端
 
 1. [NestJS 后端基础架构](Node端/NestJS后端基础架构.md)
-2. [NestJS 开发规范](Node端/NestJS开发规范.md)
-3. [NestJS 从模型到接口示例](Node端/NestJS从模型到接口示例.md)
-4. [Drizzle ORM 与数据库迁移说明](Node端/DrizzleORM与数据库迁移说明.md)
-5. [Pino 日志说明](Node端/Pino日志说明.md)
+2. [NestJS 鉴权与用户模块设计](Node端/NestJS鉴权与用户模块设计.md)
+3. [NestJS 开发规范](Node端/NestJS开发规范.md)
+4. [NestJS 从模型到接口示例](Node端/NestJS从模型到接口示例.md)
+5. [Drizzle ORM 与数据库迁移说明](Node端/DrizzleORM与数据库迁移说明.md)
+6. [Pino 日志说明](Node端/Pino日志说明.md)
 
 ### 准备开发或维护 FastAPI 后端
 

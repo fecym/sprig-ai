@@ -2,7 +2,7 @@
 
 这是 Sprig AI 的 Node.js 后端基础架构，使用 NestJS 12、TypeScript、PostgreSQL、Drizzle ORM、Zod、Pino 和 Swagger。
 
-当前目录包含基础设施和一个隔离的 `demo-notes` 教学模块，不包含用户、认证、LLM 配置、会话、消息等正式业务代码，也不会修改现有 `backend/` 下的 FastAPI 后端和正式表。
+当前目录包含基础设施、用户与鉴权模块以及一个隔离的 `demo-notes` 教学模块；LLM 配置、会话、消息等业务后续继续补充。Nest 当前只读写现有用户表，不修改 `backend/` 下的 FastAPI 正式表结构。
 
 ## 技术栈
 
@@ -12,6 +12,7 @@
 - **nestjs-pino + Pino**：开发环境可读日志、生产环境 JSON 日志，支持请求 ID 和敏感字段脱敏。
 - **@nestjs/terminus**：进程存活检查与 PostgreSQL 就绪检查。
 - **@nestjs/swagger**：OpenAPI 文档，支持 JWT Bearer 鉴权配置入口。
+- **@nestjs/jwt + Argon2id**：Access Token 签发、单账号单会话和密码安全存储。
 
 ## 环境要求
 
@@ -35,6 +36,9 @@ pnpm start:dev
 - 存活检查：`http://127.0.0.1:3000/api/v1/health/live`
 - 就绪检查：`http://127.0.0.1:3000/api/v1/health/ready`
 - 示例接口：`http://127.0.0.1:3000/api/v1/demo/notes`
+- 用户注册：`POST http://127.0.0.1:3000/api/v1/auth/register`
+- 用户登录：`POST http://127.0.0.1:3000/api/v1/auth/login`
+- 当前用户：`GET http://127.0.0.1:3000/api/v1/auth/me`
 - OpenAPI 文档：`http://127.0.0.1:3000/docs`
 - OpenAPI JSON：`http://127.0.0.1:3000/openapi.json`
 
@@ -70,6 +74,8 @@ src/
 ├─ common/                 统一响应、异常、校验等通用能力
 ├─ database/               Drizzle 连接、Schema 聚合与迁移
 ├─ demo-notes/             教学示例模块（Model → Schema → Service → Controller）
+├─ auth/                   注册、登录、JWT、user_tokens、全局 Guard
+├─ users/                  用户 Model、资料更新和安全 UserOut
 ├─ health/                 存活检查与数据库就绪检查
 └─ openapi/                Swagger 配置
 ```
@@ -79,6 +85,7 @@ src/
 推荐阅读顺序：
 
 - [NestJS 开发规范](../docs/Node端/NestJS开发规范.md)
+- [NestJS 鉴权与用户模块设计](../docs/Node端/NestJS鉴权与用户模块设计.md)
 - [NestJS 从模型到接口示例](../docs/Node端/NestJS从模型到接口示例.md)
 - [NestJS 后端基础架构](../docs/Node端/NestJS后端基础架构.md)
 - [Drizzle ORM 与数据库迁移说明](../docs/Node端/DrizzleORM与数据库迁移说明.md)

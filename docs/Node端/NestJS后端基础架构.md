@@ -1,7 +1,6 @@
 # NestJS 后端基础架构
 
-> 本文档描述 `backend-nest/` 当前已经落地的基础设施与教学示例。当前阶段不包含用户、LLM、会话、消息等核心业务代码；现有
-> FastAPI 后端和正式数据库结构保持不变。
+> 本文档描述 `backend-nest/` 当前已经落地的基础设施、用户鉴权模块与教学示例。LLM、会话、消息等业务尚未迁移；现有 FastAPI 后端的物理表结构保持不变。
 
 ## 1. 目标与边界
 
@@ -18,17 +17,18 @@
 - NestJS 12 原生 Standard Schema 校验管道（Zod）；
 - Terminus 健康检查；
 - Swagger / OpenAPI；
+- 用户资料、注册、用户名/手机号登录、Argon2id、JWT 和 `user_tokens` 单会话；
+- 自定义模块生成器及生成器测试；
 - 一个完全隔离的教学示例 `demo-notes`（Model → Schema → Service → Controller）；
 - 单元测试、E2E 测试和基础文档。
 
 本阶段明确不包含：
 
-- 用户注册、登录、JWT、`user_token`；
 - LLM 配置、API Key 加密、模型适配器；
 - 性格模板、会话、消息、快照；
 - 流式聊天和任何正式业务表。
 
-为了演示完整链路，项目只额外创建了一张教学表 `nest_demo_notes`。它不会和现有 FastAPI 的 `demo_notes` 表冲突，也不属于正式业务数据模型。
+为了演示完整链路，项目额外创建了一张教学表 `nest_demo_notes`，它不会和现有 FastAPI 的 `demo_notes` 表冲突。用户模块复用现有 `users` / `user_tokens` 表，在 Nest 正式接管迁移前不修改其物理结构。
 
 这些内容将在后续按模块逐步接入，基础设施只提供接入点，不提前写“占位业务代码”。
 
@@ -39,6 +39,8 @@
 | Web 框架 | NestJS 12 + 默认 Express Adapter       | 模块、依赖注入、Guard、Pipe、Interceptor、Filter 完整；Express 中间件和现有生态兼容性更好。当前不引入 FastifyAdapter，避免同时理解两套适配器差异。 |
 | 语言     | TypeScript strict                    | 与前端技术栈一致，强制类型检查，降低接口契约漂移。                                                                          |
 | 数据库访问  | Drizzle ORM + `pg`                   | Schema 即类型，SQL 行为直观；不需要引入 Repository/Ports 抽象；`@nestjs/drizzle` 是 Nest 第一方集成。                      |
+| 鉴权   | `@nestjs/jwt` + 自定义 Guard         | 当前只有单一 JWT Bearer 场景，自定义 Guard 可直接校验 JWT、`user_tokens` 和用户状态，避免引入 Passport 抽象。                    |
+| 密码安全 | Argon2id                           | 与现有 Python 后端的密码哈希方向一致，不保存明文或可逆密码。                                                          |
 | 入参校验   | Zod + `StandardSchemaValidationPipe` | NestJS 12 原生支持 Standard Schema，不依赖 `class-validator` 装饰器，也能复用前端同类的 Schema 思路。                      |
 | 日志     | `nestjs-pino` + Pino                 | 请求上下文、请求 ID、结构化字段和脱敏开箱可用；开发环境可读，生产环境输出 JSON。                                                       |
 | 健康检查   | `@nestjs/terminus`                   | 区分进程存活和数据库就绪，后续可扩展 Redis、下游服务等探针。                                                                  |
@@ -318,11 +320,9 @@ export class ConversationService {
 }
 ```
 
-当前 `src/database/schema/index.ts` 只聚合教学表 `demoNotes`，`src/database/migrations/` 中有一份创建 `nest_demo_notes`
-的迁移。没有创建任何正式业务表。
+当前 `src/database/schema/index.ts` 聚合了教学表 `demoNotes`、用户表 `users` 和会话表 `userTokens`；其中只有 `nest_demo_notes` 由 Drizzle 迁移创建。`users` / `user_tokens` 的物理结构当前仍由 Alembic 管理，Nest 只通过 Drizzle 读写。
 
-`drizzle.config.ts` 使用 `src/**/*.model.ts` 扫描所有模块的 Model，因此以后新增 Model
-时不需要修改配置，只需要把文件命名为 `*.model.ts` 并在 `database/schema/index.ts` 聚合。
+`drizzle.config.ts` 的 `schema` 使用显式列表，只放 Drizzle 负责结构迁移的 Model。模块生成器会自动把新生成的 Model 加入该列表；`users` 和 `auth-token` 在 Nest 正式接管迁移前不要加入。
 
 首次拉取项目后直接应用已有迁移：
 

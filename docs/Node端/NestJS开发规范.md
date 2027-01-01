@@ -311,10 +311,11 @@ src/users/
 └─ users.module.ts         Module 组装
 ```
 
-默认还会自动完成两件事：
+默认还会自动完成三件事：
 
 1. 在 `src/database/schema/index.ts` 导入并聚合新 Model；
-2. 在 `src/app.module.ts` 导入并注册新 Module。
+2. 在 `src/app.module.ts` 导入并注册新 Module；
+3. 把新 Model 路径登记到 `drizzle.config.ts` 的显式 `schema` 列表。
 
 安全策略：
 
@@ -567,7 +568,7 @@ pnpm db:migrate
 - 已提交、已应用的迁移文件不要手工修改，新增变更应再生成一个迁移；
 - 生成后必须阅读 SQL，不要不看就迁移；
 - 迁移只负责表结构，不把业务种子数据混进普通表结构迁移；
-- `drizzle-kit` 扫描 `src/**/*.model.ts`，Model 文件名必须以 `.model.ts` 结尾。
+- Model 文件名必须以 `.model.ts` 结尾；模块生成器会自动把它加入 `drizzle.config.ts` 的迁移列表。`users` / `user_tokens` 当前由 Alembic 管理，不加入 Drizzle 迁移列表。
 
 ### 7.3 查询与 SQL
 

@@ -100,7 +100,7 @@ Drizzle 运行时和 `NodePgDatabase<typeof schema>` 都从这里获得完整 Sc
 `drizzle.config.ts` 配置了：
 
 ```ts
-schema: './src/**/*.model.ts',
+schema: ['./src/demo-notes/demo-note.model.ts'],
   out
 :
 './src/database/migrations',

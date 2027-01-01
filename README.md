@@ -89,7 +89,7 @@ uv remove redis        # 删除依赖
 
 ## NestJS 后端开发（基础架构）
 
-`backend-nest/` 是独立的 NestJS 12 基础工程，包含配置校验、Pino 日志、Drizzle 数据库连接、统一响应/异常、Zod 校验、健康检查、Swagger 和一个隔离的教学模块 `demo-notes`。不包含用户、LLM、会话、消息等核心业务代码，也不会修改现有 FastAPI 后端的正式表。
+`backend-nest/` 是独立的 NestJS 12 基础工程，包含配置校验、Pino 日志、Drizzle 数据库连接、统一响应/异常、Zod 校验、健康检查、Swagger、用户与鉴权模块以及隔离的教学模块 `demo-notes`。LLM、会话、消息等业务后续继续补充；Nest 当前只读写现有用户表，不修改 FastAPI 正式表结构。
 
 要求：Node.js 22.12+、pnpm、本机 PostgreSQL。
 
@@ -107,6 +107,9 @@ pnpm start:dev
 - 存活检查：`http://127.0.0.1:3000/api/v1/health/live`
 - 就绪检查：`http://127.0.0.1:3000/api/v1/health/ready`
 - 教学示例：`http://127.0.0.1:3000/api/v1/demo/notes`
+- 用户注册：`POST http://127.0.0.1:3000/api/v1/auth/register`
+- 用户登录：`POST http://127.0.0.1:3000/api/v1/auth/login`
+- 当前用户：`GET http://127.0.0.1:3000/api/v1/auth/me`
 - OpenAPI 文档：`http://127.0.0.1:3000/docs`
 
 常用检查：

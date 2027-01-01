@@ -242,7 +242,7 @@ if (!databaseUrl) {
 
 export default defineConfig({
   dialect: 'postgresql',
-  schema: './src/**/*.model.ts',
+  schema: ['./src/demo-notes/demo-note.model.ts'],
   out: './src/database/migrations',
   dbCredentials: {
     url: databaseUrl,
@@ -257,7 +257,7 @@ export default defineConfig({
 | 配置 | 作用 |
 | --- | --- |
 | `dialect: 'postgresql'` | 告诉 Drizzle Kit 目标是 PostgreSQL，不是 MySQL、SQLite |
-| `schema: './src/**/*.model.ts'` | 扫描所有模块下以 `.model.ts` 结尾的 Model 文件 |
+| `schema: ['./src/demo-notes/demo-note.model.ts']` | 显式列出由 Drizzle 负责迁移结构的 Model；当前只有 demoNotes |
 | `out` | 生成的 SQL 和 meta 文件放在 `src/database/migrations` |
 | `dbCredentials.url` | `migrate`、`push`、`studio` 等命令连接 PostgreSQL 使用 |
 | `strict: true` | 开启严格交互/确认行为，降低误操作风险 |
@@ -280,21 +280,21 @@ DATABASE_URL=postgresql+asyncpg://用户名:密码@localhost:5432/sprig_ai
 
 ### 4.2 Model 文件为什么必须叫 `*.model.ts`
 
-当前约定：
+文件命名约定：
 
 ```text
-src/**/*.model.ts
+任意模块目录下的 *.model.ts
 ```
 
-所以下面这些会被 `drizzle-kit` 扫描到：
+Model 文件统一使用 `*.model.ts` 命名；但 `drizzle-kit` 是否生成迁移，取决于 `drizzle.config.ts` 的 `schema` 显式列表。当前项目的约定是：
 
 ```text
-src/demo-notes/demo-note.model.ts
-src/user/user.model.ts
-src/llm-config/llm-config.model.ts
+src/demo-notes/demo-note.model.ts   # 已加入 Drizzle 迁移配置
+src/users/user.model.ts              # 当前由 Alembic 管理，暂不加入
+src/auth/auth-token.model.ts         # 当前由 Alembic 管理，暂不加入
 ```
 
-这些不会直接参与迁移扫描：
+这些文件不会进入数据库 Schema：
 
 ```text
 demo-note.service.ts
@@ -1032,7 +1032,7 @@ pnpm db:generate
 
 作用：
 
-- 读取 `src/**/*.model.ts`；
+- 读取 `drizzle.config.ts` 中 schema 数组显式列出的 Model；
 - 和 `meta/` 中的历史快照比较；
 - 生成新的 SQL 迁移和 snapshot；
 - 不连接数据库执行 SQL。
@@ -1188,7 +1188,7 @@ pnpm db:migrate
 
 重点检查：
 
-- 文件是否位于 `src/**/*.model.ts`；
+- 文件是否已加入 `drizzle.config.ts` 的 schema 数组；
 - Model 是否使用了 `pgTable`；
 - Model 是否在 `src/database/schema/index.ts` 聚合；
 - 是否有语法错误导致文件没有被扫描；
