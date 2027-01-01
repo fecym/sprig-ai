@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { JwtService, JwtVerifyOptions } from '@nestjs/jwt';
+import { JwtService, JwtVerifyOptions, JwtSignOptions } from '@nestjs/jwt';
 import { eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +12,7 @@ import type { AppConfig } from '../config/env';
 import { schema } from '../database/schema';
 import { users } from '../users/user.model';
 import type { UserProfile } from '../users/user.presenter';
-import { userTokens } from './auth-token.model';
+import { userTokens, type UserTokenEntity } from './auth-token.model';
 
 /** JWT 中允许出现的业务 claim，禁止放入手机号、密码等敏感信息。 */
 interface AccessTokenPayload {
@@ -21,6 +21,10 @@ interface AccessTokenPayload {
   iat?: unknown;
   exp?: unknown;
 }
+
+/** 鉴权联表查询结果：包含 token 校验字段和安全用户资料。 */
+type AuthenticatedUserRow = UserProfile &
+  Pick<UserTokenEntity, 'jti' | 'expiresAt'>;
 
 const uuidSchema = z.string().uuid();
 
@@ -90,9 +94,8 @@ export class AuthTokenService {
     };
 
     // 先签发成功，再写数据库；如果签名失败，不会破坏用户原来的有效会话。
-    const accessToken = await this.jwtService.signAsync(payload, {
-      algorithm: 'HS256',
-    });
+    const signOptions: JwtSignOptions = { algorithm: 'HS256' };
+    const accessToken = await this.jwtService.signAsync(payload, signOptions);
 
     await this.persistSingleSession(userId, jti, expiresAt);
     return accessToken;
@@ -149,7 +152,7 @@ export class AuthTokenService {
     userId: string,
     jti: string,
   ): Promise<UserProfile> {
-    const rows = await this.db
+    const rows: AuthenticatedUserRow[] = await this.db
       .select({
         jti: userTokens.jti,
         expiresAt: userTokens.expiresAt,
@@ -227,7 +230,7 @@ export class AuthTokenService {
         });
       }
 
-      const sessions = await tx
+      const sessions: Array<Pick<UserTokenEntity, 'id'>> = await tx
         .select({ id: userTokens.id })
         .from(userTokens)
         .where(eq(userTokens.userId, userId))
