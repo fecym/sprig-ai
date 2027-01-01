@@ -6,6 +6,7 @@ function createBaseEnvironment(): Record<string, unknown> {
   return {
     NODE_ENV: 'development',
     DATABASE_URL: 'postgresql://sprig:sprig@localhost:5432/sprig_ai',
+    JWT_SECRET_KEY: 'test-only-jwt-secret-key-with-at-least-32-characters',
   };
 }
 
@@ -68,5 +69,23 @@ describe('环境变量校验', () => {
         DOCS_ENABLED: 'maybe',
       }),
     ).toThrow(/DOCS_ENABLED/);
+  });
+
+  it('JWT 密钥太短时拒绝启动', () => {
+    expect(() =>
+      validateEnvironment({
+        ...createBaseEnvironment(),
+        JWT_SECRET_KEY: 'too-short',
+      }),
+    ).toThrow(/JWT_SECRET_KEY/);
+  });
+
+  it('JWT 过期时间只接受秒数或 s/m/h/d 单位', () => {
+    expect(() =>
+      validateEnvironment({
+        ...createBaseEnvironment(),
+        JWT_EXPIRES_IN: 'forever',
+      }),
+    ).toThrow(/JWT_EXPIRES_IN/);
   });
 });

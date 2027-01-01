@@ -110,6 +110,17 @@ const rawEnvironmentSchema = z.object({
         .filter((origin) => origin.length > 0),
     )
     .refine((origins) => origins.length > 0, 'CORS_ORIGINS 至少配置一个来源'),
+  // JWT 签名密钥使用独立配置，生产环境至少 32 个字符并由密钥管理服务注入。
+  JWT_SECRET_KEY: z.string().min(32, 'JWT_SECRET_KEY 至少需要 32 个字符'),
+  // 支持 86400、30m、12h、1d 这类过期时间写法。
+  JWT_EXPIRES_IN: z
+    .string()
+    .trim()
+    .regex(
+      /^(?:[1-9]\d*)(?:[smhd])?$/,
+      'JWT_EXPIRES_IN 格式应为 1d、12h、30m 或秒数',
+    )
+    .default('1d'),
 });
 
 /**

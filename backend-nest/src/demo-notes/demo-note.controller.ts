@@ -17,6 +17,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { DemoNoteService } from './demo-note.service';
+import { Public } from '../auth/public.decorator';
 import {
   createDemoNoteSchema,
   demoNoteParamsSchema,
@@ -64,6 +65,8 @@ function successExample(data: unknown) {
  * Controller 中不写 SQL、不拼错误响应，也不放业务规则。
  */
 @ApiTags('demo')
+// 教学 demo 不属于正式业务接口，保持公开方便学习调试。
+@Public()
 @Controller('demo/notes')
 export class DemoNoteController {
   constructor(private readonly demoNoteService: DemoNoteService) {}

@@ -8,10 +8,16 @@ import { z } from 'zod';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { AuthService } from './../src/auth/auth.service';
+import { AuthTokenService } from './../src/auth/auth-token.service';
+import { Public } from './../src/auth/public.decorator';
 import { AppError } from './../src/common/errors/app-error';
 import { ErrorCode } from './../src/common/errors/error-code';
 import type { AppConfig } from './../src/config/env';
 import { DemoNoteService } from './../src/demo-notes/demo-note.service';
+import type { UserEntity } from './../src/users/user.model';
+import type { UserOut } from './../src/users/user.presenter';
+import { UserService } from './../src/users/user.service';
 
 /** 校验测试请求 Schema；只在 E2E 测试控制器中使用，不属于业务接口。 */
 const validationProbeSchema = z.object({
@@ -19,6 +25,7 @@ const validationProbeSchema = z.object({
 });
 
 /** 仅用于验证全局 Pipe、Interceptor、Filter 能协同工作的测试控制器。 */
+@Public()
 @Controller('__architecture-test')
 class ValidationProbeController {
   @Post('echo')
@@ -34,14 +41,29 @@ describe('NestJS 基础架构 (e2e)', () => {
   let app: INestApplication<App>;
   let databaseExecuteMock: ReturnType<typeof jest.fn<() => Promise<unknown>>>;
   type AsyncTestMock = ReturnType<
-    typeof jest.fn<(...args: unknown[]) => Promise<unknown>>
+    typeof jest.fn<(...args: any[]) => Promise<any>>
   >;
+  type SyncTestMock = ReturnType<typeof jest.fn<(...args: any[]) => any>>;
   let demoNoteServiceMock: {
     create: AsyncTestMock;
     list: AsyncTestMock;
     getById: AsyncTestMock;
     update: AsyncTestMock;
     remove: AsyncTestMock;
+  };
+  let authServiceMock: {
+    register: AsyncTestMock;
+    login: AsyncTestMock;
+    logout: AsyncTestMock;
+  };
+  let authTokenServiceMock: {
+    verifyAccessToken: AsyncTestMock;
+    resolveAuthenticatedUser: AsyncTestMock;
+  };
+  let userServiceMock: {
+    assertActive: SyncTestMock;
+    toPublicUser: SyncTestMock;
+    updateProfile: AsyncTestMock;
   };
 
   const demoNote = {
@@ -51,6 +73,39 @@ describe('NestJS 基础架构 (e2e)', () => {
     isPublished: false,
     createdAt: new Date('2026-12-27T12:00:00.000Z'),
     updatedAt: new Date('2026-12-27T12:00:00.000Z'),
+  };
+
+  const userEntity: UserEntity = {
+    id: '8e968377-c9a7-404d-bb15-0d0fb93291f5',
+    username: 'demo_user',
+    phone: '13800138000',
+    passwordHash: 'must-not-leak',
+    displayName: '林晓',
+    avatarUrl: null,
+    status: 'active',
+    createdAt: new Date('2026-12-27T12:00:00.000Z'),
+    updatedAt: new Date('2026-12-27T12:00:00.000Z'),
+  };
+
+  const userOut: UserOut = {
+    id: userEntity.id,
+    username: userEntity.username,
+    phone: userEntity.phone,
+    displayName: userEntity.displayName ?? '用户',
+    avatarUrl: null,
+    status: 'active',
+    createdAt: userEntity.createdAt,
+  };
+
+  const userProfile = {
+    id: userEntity.id,
+    username: userEntity.username,
+    phone: userEntity.phone,
+    displayName: userEntity.displayName,
+    avatarUrl: userEntity.avatarUrl,
+    status: userEntity.status,
+    createdAt: userEntity.createdAt,
+    updatedAt: userEntity.updatedAt,
   };
 
   beforeAll(async () => {
@@ -75,6 +130,33 @@ describe('NestJS 基础架构 (e2e)', () => {
         .fn<(...args: unknown[]) => Promise<unknown>>()
         .mockResolvedValue(undefined),
     };
+    authServiceMock = {
+      register: jest
+        .fn<(...args: any[]) => Promise<any>>()
+        .mockResolvedValue(userOut),
+      login: jest.fn<(...args: any[]) => Promise<any>>().mockResolvedValue({
+        accessToken: 'jwt-access-token',
+        user: userOut,
+      }),
+      logout: jest
+        .fn<(...args: any[]) => Promise<any>>()
+        .mockResolvedValue(undefined),
+    };
+    authTokenServiceMock = {
+      verifyAccessToken: jest
+        .fn<(...args: any[]) => Promise<any>>()
+        .mockResolvedValue({ userId: userEntity.id, jti: 'jti-e2e' }),
+      resolveAuthenticatedUser: jest
+        .fn<(...args: any[]) => Promise<any>>()
+        .mockResolvedValue(userProfile),
+    };
+    userServiceMock = {
+      assertActive: jest.fn<(...args: any[]) => any>(),
+      toPublicUser: jest.fn<(...args: any[]) => any>().mockReturnValue(userOut),
+      updateProfile: jest
+        .fn<(...args: any[]) => Promise<any>>()
+        .mockResolvedValue(userOut),
+    };
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -84,6 +166,12 @@ describe('NestJS 基础架构 (e2e)', () => {
       .useValue({ execute: databaseExecuteMock })
       .overrideProvider(DemoNoteService)
       .useValue(demoNoteServiceMock)
+      .overrideProvider(AuthService)
+      .useValue(authServiceMock)
+      .overrideProvider(AuthTokenService)
+      .useValue(authTokenServiceMock)
+      .overrideProvider(UserService)
+      .useValue(userServiceMock)
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -271,5 +359,122 @@ describe('NestJS 基础架构 (e2e)', () => {
         message: 'success',
         data: null,
       });
+  });
+
+  it('POST /api/v1/auth/register 是公开接口，并接收规范化后的注册参数', async () => {
+    authServiceMock.register.mockClear();
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({
+        username: '  Demo_User  ',
+        phone: '138-0013-8000',
+        displayName: '林晓',
+        password: 'sprig1234',
+      })
+      .expect(201)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          code: 0,
+          message: 'success',
+          data: { id: userOut.id, username: 'demo_user' },
+        });
+        expect(body.data).not.toHaveProperty('passwordHash');
+      });
+
+    expect(authServiceMock.register).toHaveBeenCalledWith({
+      username: 'demo_user',
+      phone: '13800138000',
+      displayName: '林晓',
+      password: 'sprig1234',
+    });
+  });
+
+  it('POST /api/v1/auth/login 是公开接口并返回 accessToken + user', async () => {
+    authServiceMock.login.mockClear();
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ username: '13800138000', password: 'sprig1234' })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          code: 0,
+          data: {
+            accessToken: 'jwt-access-token',
+            user: { id: userOut.id },
+          },
+        });
+      });
+
+    expect(authServiceMock.login).toHaveBeenCalledWith({
+      username: '13800138000',
+      password: 'sprig1234',
+    });
+  });
+
+  it('GET /api/v1/auth/me 没有 Token 时由全局 Guard 返回 401', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .expect(401)
+      .expect({
+        code: 11001,
+        message: '请先登录',
+        data: null,
+      });
+  });
+
+  it('GET /api/v1/auth/me 携带 Bearer Token 时返回当前安全用户', async () => {
+    authTokenServiceMock.verifyAccessToken.mockClear();
+    authTokenServiceMock.resolveAuthenticatedUser.mockClear();
+
+    await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .set('Authorization', 'Bearer valid-access-token')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          code: 0,
+          data: { id: userOut.id, displayName: '林晓' },
+        });
+        expect(body.data).not.toHaveProperty('passwordHash');
+      });
+
+    expect(authTokenServiceMock.verifyAccessToken).toHaveBeenCalledWith(
+      'valid-access-token',
+    );
+    expect(authTokenServiceMock.resolveAuthenticatedUser).toHaveBeenCalledWith(
+      userEntity.id,
+      'jti-e2e',
+    );
+  });
+
+  it('PATCH /api/v1/user 只更新当前用户允许修改的资料字段', async () => {
+    userServiceMock.updateProfile.mockClear();
+
+    await request(app.getHttpServer())
+      .patch('/api/v1/user')
+      .set('Authorization', 'Bearer valid-access-token')
+      .send({ displayName: '  新名称  ' })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({ code: 0, data: { id: userOut.id } });
+      });
+
+    expect(userServiceMock.updateProfile).toHaveBeenCalledWith(userEntity.id, {
+      displayName: '新名称',
+    });
+  });
+
+  it('POST /api/v1/auth/logout 删除当前用户唯一登录会话', async () => {
+    authServiceMock.logout.mockClear();
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/logout')
+      .set('Authorization', 'Bearer valid-access-token')
+      .expect(200)
+      .expect({ code: 0, message: 'success', data: null });
+
+    expect(authServiceMock.logout).toHaveBeenCalledWith(userEntity.id);
   });
 });

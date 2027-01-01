@@ -15,3 +15,7 @@ process.env.DATABASE_URL =
   'postgresql://test:test@127.0.0.1:5432/sprig_ai_test';
 process.env.LOG_LEVEL = process.env.LOG_LEVEL ?? 'silent';
 process.env.CORS_ORIGINS = process.env.CORS_ORIGINS ?? 'http://localhost:5173';
+process.env.JWT_SECRET_KEY =
+  process.env.JWT_SECRET_KEY ??
+  'test-only-jwt-secret-key-with-at-least-32-characters';
+process.env.JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN ?? '1d';

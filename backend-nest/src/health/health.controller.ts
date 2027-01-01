@@ -12,6 +12,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { AppConfig, NodeEnvironment } from '../config/env';
+import { Public } from '../auth/public.decorator';
 import { DatabaseHealthIndicator } from './database.health';
 
 /** 存活检查返回的固定结构，与现有 Python 健康接口字段保持一致。 */
@@ -29,6 +30,8 @@ interface LivenessData {
  * ready：检查数据库连接，供负载均衡和部署平台判断是否可以接收流量。
  */
 @ApiTags('system')
+// 健康检查必须公开，供部署平台和负载均衡探活。
+@Public()
 @Controller('health')
 export class HealthController {
   private readonly serviceName: string;

@@ -10,6 +10,8 @@ import { createLoggerParams } from './config/logger.config';
 import { DatabaseModule } from './database/database.module';
 import { DemoNotesModule } from './demo-notes/demo-notes.module';
 import { HealthModule } from './health/health.module';
+import { AuthModule } from './auth/auth.module';
+import { UsersModule } from './users/users.module';
 
 /**
  * 应用根模块。
@@ -46,6 +48,9 @@ import { HealthModule } from './health/health.module';
     DemoNotesModule,
     // 提供进程存活检查与数据库就绪检查。
     HealthModule,
+    // UsersModule 先导入并导出 UserService，AuthModule 单向依赖它。
+    UsersModule,
+    AuthModule,
   ],
   providers: [
     // 通过 APP_PIPE 注册后，测试环境和正式启动都会自动拥有 Standard Schema 校验能力。
