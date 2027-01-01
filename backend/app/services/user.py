@@ -42,9 +42,20 @@ class UserService:
         """
         conditions = []
         if username:
-            conditions.append(User.username == username)
+            # 交叉检查两列，避免某个用户手机号与另一个用户用户名相同。
+            conditions.extend(
+                [
+                    User.username == username,
+                    User.phone == username,
+                ]
+            )
         if phone:
-            conditions.append(User.phone == phone)
+            conditions.extend(
+                [
+                    User.phone == phone,
+                    User.username == phone,
+                ]
+            )
         if not conditions:
             return None
 

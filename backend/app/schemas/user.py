@@ -24,6 +24,12 @@ class UserCreateRequest(CamelModel):
             return stripped or None
         return value
 
+    @field_validator("username")
+    @classmethod
+    def normalize_username(cls, value: str | None) -> str | None:
+        """用户名统一小写，保证登录时可以直接精确匹配 username 索引。"""
+        return value.lower() if value else None
+
     @model_validator(mode="after")
     def validate_identifier(self) -> Self:
         """用户名和手机号不能同时为空，否则后续无法登录。"""
@@ -35,6 +41,12 @@ class UserCreateRequest(CamelModel):
 class UserLoginRequest(CamelModel):
     username: str = Field(..., min_length=3, max_length=50)
     password: str = Field(..., min_length=8, max_length=100)
+
+    @field_validator("username")
+    @classmethod
+    def normalize_login_username(cls, value: str) -> str:
+        """登录标识统一去空格并转小写；纯数字手机号不受影响。"""
+        return value.strip().lower()
 
 
 class UserOut(CamelModel):
