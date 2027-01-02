@@ -6,13 +6,13 @@
 
 | 名称          | 在项目中的职责                                   | 本项目对应位置                   |
 |-------------|-------------------------------------------|---------------------------|
-| Module      | 把一个功能模块的 Controller、Service 等组装起来，并声明依赖   | `demo-notes.module.ts`    |
+| Module      | 组装 Controller 和 Service，声明 `imports/providers/exports`，划定依赖注入边界 | 各功能 `*.module.ts` |
 | Controller  | 接收 HTTP 请求、读取参数、调用 Service                | `demo-note.controller.ts` |
 | Service     | 写业务规则、数据库查询、事务和异常                         | `demo-note.service.ts`    |
 | Model       | 定义 Drizzle 数据库表、约束和推断类型                   | `demo-note.model.ts`      |
 | Schema      | 用 Zod 定义接口入参格式和类型转换，承担 DTO 职责               | `demo-note.schema.ts`     |
 | Pipe        | 在进入 Controller 前校验/转换参数，本项目已全局配置 Zod Pipe | `common/validation/`      |
-| Guard       | 登录校验、权限校验，后续 JWT 模块使用                     | 后续 `auth/`                |
+| Guard       | 登录与权限校验；当前 `JwtAuthGuard` 通过 `APP_GUARD` 全局生效 | `auth/auth.guard.ts` |
 | Interceptor | 在 Controller 前后处理响应，本项目负责统一响应包装           | `common/interceptors/`    |
 | Filter      | 捕获异常并输出统一错误结构                             | `common/filters/`         |
 | Provider    | 可被依赖注入的对象统称，Service 就是一种 Provider         | 各模块 `providers`           |
@@ -32,6 +32,8 @@ Pino 日志
 任何一层抛错
   → GlobalExceptionFilter 统一转换错误响应
 ```
+
+Module 的四个字段、Provider 可见性、全局 `APP_GUARD` 以及 `@CurrentUser()` 读取 `request.user` 的完整链路，见 [NestJS 模块与全局鉴权说明](NestJS模块与全局鉴权说明.md)。
 
 ## 2. 目录与命名规范
 
@@ -437,31 +439,34 @@ export class DemoNoteService {
 假设会话模块要校验用户：
 
 ```ts
-// user.module.ts
+// users.module.ts
 @Module({
   providers: [UserService],
   exports: [UserService],
 })
-export class UserModule {
-}
+export class UsersModule {}
 
 // conversation.module.ts
 @Module({
-  imports: [UserModule],
+  imports: [UsersModule],
   providers: [ConversationService],
 })
-export class ConversationModule {
-}
+export class ConversationModule {}
 
 // conversation.service.ts
 @Injectable()
 export class ConversationService {
-  constructor(private readonly userService: UserService) {
-  }
-  
+  constructor(private readonly userService: UserService) {}
+
   async create(userId: string) {
-    await this.userService.assertUserExists(userId);
-    // ...
+    const user = await this.userService.findById(userId);
+    if (!user) {
+      throw new AppError({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: '用户不存在',
+      });
+    }
+    // 继续执行业务逻辑
   }
 }
 ```

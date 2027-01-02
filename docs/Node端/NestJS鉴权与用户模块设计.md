@@ -1,6 +1,6 @@
 # NestJS 鉴权与用户模块设计
 
-> 当前 NestJS 已按本文实现 `UsersModule + AuthModule`，并继续遵守既有约束：支持用户名或手机号登录、JWT Access Token、单账号单会话、`user_token` 表、无 Refresh Token、统一响应 `{ code, message, data }`、接口 JSON 使用 camelCase。
+> 当前 NestJS 已按本文实现 `UsersModule + AuthModule`，并继续遵守既有约束：支持用户名或手机号登录、JWT Access Token、单账号单会话、`user_tokens` 表、无 Refresh Token、统一响应 `{ code, message, data }`、接口 JSON 使用 camelCase。
 
 ## 1. 设计目标
 
@@ -8,7 +8,7 @@
 
 1. 用户注册、资料查询和资料更新；
 2. 使用用户名或手机号 + 密码登录；
-3. 签发 JWT，并通过 `user_token` 实现单账号单会话；
+3. 签发 JWT，并通过 `user_tokens` 实现单账号单会话；
 4. 为所有受保护接口提供统一鉴权；
 5. 退出登录、账号禁用或修改密码后，旧 JWT 能立即失效。
 
@@ -70,13 +70,13 @@ UsersModule 不 import AuthModule
 
 ```text
 src/
-├─ user/
+├─ users/
 │  ├─ user.model.ts              users 表
 │  ├─ user.schema.ts             注册、登录、资料更新入参 Schema
 │  ├─ user.presenter.ts          数据库实体 → 安全 UserOut
 │  ├─ user.service.ts            用户创建、查询、资料更新
 │  ├─ user.controller.ts         PATCH /user
-│  └─ user.module.ts             导出 UserService
+│  └─ users.module.ts            导出 UserService
 └─ auth/
    ├─ auth-token.model.ts        user_tokens 表
    ├─ auth.schema.ts             登录、注册、鉴权相关 Schema 类型
@@ -124,6 +124,8 @@ AppModule
 - Controller 使用 `@CurrentUser()` 得到当前用户；
 - Service 只接收 `userId`；
 - 需要查用户资料时再导入 UsersModule 并注入 UserService。
+
+Module 的 `imports`、`providers`、`exports`、`controllers` 分别做什么，`APP_GUARD` 为什么可以放在 `AuthModule` 并全局生效，以及 `@CurrentUser()` 如何读取 `request.user`，详见 [NestJS 模块与全局鉴权说明](NestJS模块与全局鉴权说明.md)。
 
 ## 5. 数据库设计
 
@@ -531,7 +533,7 @@ POST /auth/logout
   → 返回 { code: 0, message: 'success', data: null }
 ```
 
-删除后旧 JWT 再请求会因为没有 user_token 记录而返回 `AUTH_SESSION_REVOKED`。
+删除后旧 JWT 再请求会因为没有 `user_tokens` 记录而返回 `AUTH_SESSION_REVOKED`。
 
 ### 9.4 修改密码、账号禁用
 
@@ -619,7 +621,7 @@ AuthService
 
 ### 10.5 `JwtAuthGuard`
 
-推荐注册为全局 Guard：
+当前注册为全局 Guard：
 
 ```ts
 {
@@ -629,6 +631,8 @@ AuthService
 ```
 
 理由：默认所有接口都受保护，公开接口必须显式标记 `@Public()`，避免新接口忘记加 Guard。
+
+`APP_GUARD` 是全局注册令牌，不要求必须写在 `AppModule`。当前把注册放在 `AuthModule`，是因为 `JwtAuthGuard` 依赖的 `AuthTokenService` 和 `UserService` 在 `AuthModule` 的注入上下文中已经可见；`AppModule` 只需要导入 `AuthModule`。全局 Guard 不需要导出，其他业务模块也不需要导入 `AuthModule` 才能获得鉴权。
 
 需要公开的接口：
 
@@ -654,11 +658,13 @@ login() {}
 `@CurrentUser()`：读取 Guard 写入 Request 的当前用户。
 
 ```ts
+import type { UserOut } from '../users/user.presenter';
+
 @Get('me')
-me(@CurrentUser() user: AuthenticatedUser) {}
+me(@CurrentUser() currentUser: UserOut) {}
 ```
 
-推荐 `AuthenticatedUser` 只包含安全字段：
+`UserOut` 只包含安全字段：
 
 ```text
 id
@@ -814,8 +820,8 @@ export class LlmConfigController {
   constructor(private readonly llmConfigService: LlmConfigService) {}
 
   @Get()
-  list(@CurrentUser() user: AuthenticatedUser) {
-    return this.llmConfigService.list(user.id);
+  list(@CurrentUser() currentUser: UserOut) {
+    return this.llmConfigService.list(currentUser.id);
   }
 }
 ```

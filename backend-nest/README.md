@@ -85,6 +85,7 @@ src/
 推荐阅读顺序：
 
 - [NestJS 开发规范](../docs/Node端/NestJS开发规范.md)
+- [NestJS 模块与全局鉴权说明](../docs/Node端/NestJS模块与全局鉴权说明.md)
 - [NestJS 鉴权与用户模块设计](../docs/Node端/NestJS鉴权与用户模块设计.md)
 - [NestJS 从模型到接口示例](../docs/Node端/NestJS从模型到接口示例.md)
 - [NestJS 后端基础架构](../docs/Node端/NestJS后端基础架构.md)

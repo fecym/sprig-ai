@@ -379,6 +379,8 @@ imports: [
 
 新手常见错误：只创建了文件但没有注册 Module；或者注册了 Controller 却忘了注册 Service。
 
+Module 的 `imports`、`providers`、`exports`、`controllers`、全局 `JwtAuthGuard` 与 `@CurrentUser()` 的完整链路见 [NestJS 模块与全局鉴权说明](NestJS模块与全局鉴权说明.md)。
+
 ## 9. 接口实际效果
 
 ### 9.1 创建

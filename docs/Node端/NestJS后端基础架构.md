@@ -101,6 +101,23 @@ backend-nest/
 │  │  ├─ demo-note.service.ts
 │  │  ├─ demo-note.controller.ts
 │  │  └─ demo-notes.module.ts
+│  ├─ auth/
+│  │  ├─ auth.module.ts
+│  │  ├─ auth.controller.ts
+│  │  ├─ auth.service.ts
+│  │  ├─ auth-token.service.ts
+│  │  ├─ auth-token.model.ts
+│  │  ├─ password.service.ts
+│  │  ├─ auth.guard.ts
+│  │  ├─ current-user.decorator.ts
+│  │  └─ public.decorator.ts
+│  ├─ users/
+│  │  ├─ user.model.ts
+│  │  ├─ user.presenter.ts
+│  │  ├─ user.schema.ts
+│  │  ├─ user.service.ts
+│  │  ├─ user.controller.ts
+│  │  └─ users.module.ts
 │  ├─ health/
 │  │  ├─ health.module.ts
 │  │  ├─ health.controller.ts
@@ -117,7 +134,6 @@ backend-nest/
 
 ```text
 src/
-├─ auth/          用户登录、JWT 校验
 ├─ llm-config/    LLM 配置与协议适配
 ├─ persona/       性格模板与种子
 ├─ conversation/  会话、会话配置
@@ -147,7 +163,7 @@ HTTP 请求
   → Pino 中间件（生成/透传 X-Request-ID）
   → CORS
   → 全局前缀 /api/v1
-  → Guard（后续 JWT 鉴权模块接入）
+  → 全局 JwtAuthGuard（公开接口通过 @Public() 跳过）
   → StandardSchemaValidationPipe（Zod 校验）
   → Controller
   → Service
@@ -161,6 +177,8 @@ HTTP 请求
 ```
 
 `AppModule` 通过 `APP_PIPE`、`APP_INTERCEPTOR`、`APP_FILTER` 注册全局能力，因此正式启动和测试环境行为一致。
+
+`JwtAuthGuard` 不是写在 `AppModule.providers` 中，而是由 `AuthModule` 通过 `APP_GUARD` 注册。`APP_GUARD` 会让该 Guard 全局生效，`AppModule` 只需要导入 `AuthModule`。Module、依赖注入、全局 Guard 和 `@CurrentUser()` 的完整链路见 [NestJS 模块与全局鉴权说明](NestJS模块与全局鉴权说明.md)。
 
 ## 5. 环境变量与启动校验
 
@@ -418,7 +436,7 @@ pnpm start:dev
 
 建议按以下顺序把现有 FastAPI 业务迁移过来：
 
-1. 用户与认证：用户表、`user_token`、JWT 登录与 Guard；
+1. 用户与认证：用户表、`user_tokens`、JWT 登录与 Guard；
 2. LLM 配置：配置表、API Key 加密、协议适配器；
 3. 性格模板：内置模板、用户模板、种子服务；
 4. 会话与会话配置：会话创建、配置快照、分页列表；
@@ -430,6 +448,8 @@ pnpm start:dev
 ## 14. 学习文档
 
 - [NestJS 开发规范](NestJS开发规范.md)：分层、命名、依赖注入、异常、数据库、测试和提交检查。
+- [NestJS 模块与全局鉴权说明](NestJS模块与全局鉴权说明.md)：Module、Provider、全局 `APP_GUARD`、`JwtAuthGuard` 和 `CurrentUser`。
+- [NestJS 鉴权与用户模块设计](NestJS鉴权与用户模块设计.md)：用户、JWT、单会话和鉴权接口设计。
 - [NestJS 从模型到接口示例](NestJS从模型到接口示例.md)：逐文件讲解 `demo-notes` 的完整链路。
 - [Drizzle ORM 与数据库迁移说明](DrizzleORM与数据库迁移说明.md)：Drizzle Model、查询、migration、`drizzle-kit` 命令和团队协作流程。
 - [Pino 日志说明](Pino日志说明.md)：Pino、`pino-http`、`nestjs-pino`、请求 ID、日志级别和脱敏。
